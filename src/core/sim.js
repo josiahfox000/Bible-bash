@@ -922,7 +922,6 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (!sim.over) stepItems(surf);
     stepShots();
   };
-  // The match is decided: lift the darkness and cancel a warning, so everyone can see who won.
   sim.remove = (pid) => {
     const f = sim.f.find((q) => q.pid === pid);
     if (!f || f.st === 'out') return;
