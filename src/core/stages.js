@@ -234,4 +234,28 @@ export const STAGES = {
       ['idol', 420, 176],
     ],
   },
+  // a ship in two halves: everything left of 320 belongs to one, everything right of it to the other
+  leviathan: {
+    floor: [
+      { x: 56, w: 264, y: 294, h: 80 },
+      { x: 320, w: 264, y: 294, h: 80 },
+    ],
+    plats: [
+      { x: 112, w: 104, y: 236 },
+      { x: 196, w: 84, y: 180 },
+      { x: 424, w: 104, y: 236 },
+      { x: 360, w: 84, y: 180 },
+    ],
+    props: [
+      ['barrel', 100],
+      ['crate', 150],
+      ['bucket', 236],
+      ['chest', 296],
+      ['bucket', 404],
+      ['crate', 490],
+      ['barrel', 540],
+      ['jar', 134, 236],
+      ['jar', 506, 236],
+    ],
+  },
 };

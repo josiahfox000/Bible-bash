@@ -2,6 +2,7 @@
 import { art, grad, R, line, disc, circle, hash } from './gfx.js';
 import { npc, animal, once, rock, fadeDown, edges, dove } from './stageart.js';
 import { lite, alpha, pit } from './stageart2.js';
+import { ART4, back4, front4 } from './stageart4.js';
 import { STONE, MARK } from '../core/hazards.js';
 import { W, H } from '../core/stages.js';
 const hzOf = (sim, k) => (sim?.hz?.kind === k ? sim.hz.t : 0);
@@ -94,6 +95,7 @@ const dagon = (g, x, y) => {
 };
 const PX = [272, 368]; // the two pillars Samson stands between
 export const ART3 = {
+  leviathan: ART4,
   tomb: {
     back: () =>
       art(W, H, (g) => {
@@ -316,6 +318,7 @@ export const ART3 = {
 };
 let away = -1e9; // when the stone was last off its spot, so it can be rolled back
 export const back3 = {
+  leviathan: back4,
   tomb(g, c, sim) {
     const t = hzOf(sim, 'stone');
     lite(g, 0.16 + 0.04 * Math.sin(c * 0.04), () => {
@@ -556,6 +559,7 @@ export function drawFruit(g, sim, c) {
 }
 const warnBand = (g, sim, y, h) => alpha(g, 0.4, () => R(g, '#ff3018', 0, y, W, h));
 export const front3 = {
+  leviathan: front4,
   tomb(g, sim, c) {
     const h = sim.hz,
       F = sim.floor[0],

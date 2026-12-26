@@ -29,4 +29,5 @@ export const MAPS = [
   { id: 'tomb', name: 'THE TOMB', color: '#f0c890' },
   { id: 'eden', name: 'GARDEN OF EDEN', color: '#5cc04a' },
   { id: 'dagon', name: 'TEMPLE OF DAGON', color: '#b06ae0' },
+  { id: 'leviathan', name: 'LEVIATHAN', color: '#2ab0a0' },
 ];

@@ -1,5 +1,5 @@
 // Computer player: the CPUs in a match, the title-screen demo and the tests.
-import { VENTS, MARK, seaEdge } from './hazards.js';
+import { VENTS, MARK, DEVOUR, seaEdge } from './hazards.js';
 // Where a bot should be heading to stay out of the current hazard: {x} to run to, {x, up} to climb to, or null.
 function refuge(sim, me) {
   const h = sim.hz,
@@ -27,6 +27,7 @@ function refuge(sim, me) {
     const p = P.sort((a, b) => Math.abs(a.x + a.w / 2 - me.x) - Math.abs(b.x + b.w / 2 - me.x))[0];
     if (p) return { x: Math.max(p.x + 14, Math.min(p.x + p.w - 14, me.x)), up: 1 };
   }
+  if (h.kind === 'devour' && h.t > 20 && h.t < DEVOUR.snap && (me.x - 320) * h.dir > -24) return { x: 320 - h.dir * 70 };
   if (h.kind === 'stone' && h.t > 40 && !sim.stone?.down) {
     const x = h.dir > 0 ? F.x + 28 : F.x + F.w - 28;
     if (Math.abs(me.x - x) < 60) return { x: 320 };
@@ -81,10 +82,27 @@ export function createBot(pid, R = Math.random, { foe = false, lag = 0, aggro = 
   function brain(sim) {
     const me = sim.f.find((f) => f.pid === pid);
     if (!me || me.st !== 'play') return s;
+    // half a ship, going down: hang on until the other one is alongside, then get over there
+    const B = sim.ship?.half ? sim.hz : null;
+    if (B) {
+      const d = B.dir,
+        out = (me.x - 320) * d, // how far past the break
+        here = B.t > DEVOUR.here - 25,
+        safe = here ? out > 40 : out < -36;
+      const wet = me.y > 330 && (!me.ground || here);
+      if (!safe || wet || me.x < 60 || me.x > 580) {
+        fleeing = true;
+        const to = here ? 320 + d * (B.t < DEVOUR.glide ? 110 : 60) : 320 - d * 90;
+        s.d = 0;
+        s.x = Math.sign(to - me.x);
+        if (me.ground ? here && out < 40 && out > -44 : me.vy > 1 && me.jumps < 2 && me.y > 250 && R() < 0.4) s.j++;
+        return s;
+      }
+    }
     const L = sim.floor[0].x,
       Rr = sim.floor.at(-1).x + sim.floor.at(-1).w;
     const off = me.x < L + 18 || me.x > Rr - 18;
-    if (off || me.y > sim.floor[0].y + 2) {
+    if (!B && (off || me.y > sim.floor[0].y + 2)) {
       s.x = me.x < 320 ? 1 : -1;
       if (me.vy > 1.5 && me.jumps < 2 && R() < 0.3) s.j++;
       return s;
@@ -162,8 +180,8 @@ export function createBot(pid, R = Math.random, { foe = false, lag = 0, aggro = 
             tgt = f;
           }
         }
-    const B = !foe && sim.boss;
-    if (B && !tgt && B.st !== 'dying' && B.st !== 'drop') tgt = { x: B.x, y: Math.max(B.y - 60, Math.min(B.y, me.y)), big: 1 };
+    const G = !foe && sim.boss;
+    if (G && !tgt && G.st !== 'dying' && G.st !== 'drop') tgt = { x: G.x, y: Math.max(G.y - 60, Math.min(G.y, me.y)), big: 1 };
     for (const l of sim.lions) if (heed && l.st !== 'out' && Math.abs(l.x - me.x) < 60 && Math.abs(l.y - me.y) < 30) tgt = l;
     if (!tgt) {
       s.x = 0;

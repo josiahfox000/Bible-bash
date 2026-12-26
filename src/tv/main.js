@@ -331,6 +331,7 @@ function tick() {
         P.goVote();
         return;
       }
+      S.sim.calm();
       const F = S.sim.floor.filter((q) => !q.gone);
       if (!w.ground || w.st !== 'play') {
         const s = F.reduce((a, q) => (Math.abs(q.x + q.w / 2 - 320) < Math.abs(a.x + a.w / 2 - 320) ? q : a));
@@ -338,7 +339,6 @@ function tick() {
         w.y = s.y;
       }
       w.x = Math.max(110, Math.min(530, w.x));
-      S.sim.calm();
       for (const f of S.sim.f) if (f !== w) f.st = 'out'; // no bodies lying in the winner's spotlight
       w.chariot = 0;
       au.sfx('angels', 0.5);

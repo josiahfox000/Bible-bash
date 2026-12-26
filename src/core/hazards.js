@@ -1,6 +1,6 @@
 // Hazards for the Red Sea, Babel, the Whale, the Lions' Den and the Furnace. Same rules as the rest of the
 // sim: pure logic, 60 steps a second. (Quake, darkness, tables and the stampede live in sim.js.)
-import { W, H } from './stages.js';
+import { W, H, STAGES } from './stages.js';
 export const HAZARDS = {
   golgotha: ['quake', 'dark'],
   temple: ['tables'],
@@ -13,8 +13,21 @@ export const HAZARDS = {
   tomb: ['stone'],
   eden: ['serpent'],
   dagon: ['roof'],
+  leviathan: ['devour'],
 };
-export const STRIKES = { walls: 110, babble: 100, gulp: 120, lions: 110, flames: 130, stone: 120, serpent: 90, roof: 100 }; // steps of warning first
+export const STRIKES = {
+  walls: 110,
+  babble: 100,
+  gulp: 120,
+  lions: 110,
+  flames: 130,
+  stone: 120,
+  serpent: 90,
+  roof: 100,
+  devour: 178,
+};
+// Leviathan's timetable: jaws shut, rescue ship sets sail, comes alongside, old half gone, new ship takes its place, over
+export const DEVOUR = { snap: 178, sail: 250, here: 415, sunk: 640, glide: 640, end: 800, gap: 290 }; // steps of warning first
 export const VENTS = 5;
 export const STONE = 24; // radius of the rolling stone
 export const MARK = 48; // steps a falling piece of roof shows where it will land
@@ -22,7 +35,7 @@ export const seaEdge = (u) => 40 + 156 * u; // how far the water wall reaches in
 export const waterY = (u) => H + 14 - 116 * u; // surface of the water in the whale
 const ramp = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
 
-export function moreHazards(sim, { hit, emit, R, playing, done, breakProp }) {
+export function moreHazards(sim, { hit, emit, R, playing, done, breakProp, lose, PROPS, surfaces, restock }) {
   const rand = (a, b) => a + R() * (b - a);
   const floor = () => sim.floor[0];
   // first thing below a point: a platform, or the floor
@@ -33,7 +46,115 @@ export function moreHazards(sim, { hit, emit, R, playing, done, breakProp }) {
     f.cd[k] = sim.clock + n;
     return true;
   };
+  const smooth = (u) => u * u * (3 - 2 * u);
+  // cut a deck or a yardarm into short steps, so the half that is left can really tilt
+  const slice = (q) => {
+    const n = Math.ceil(q.w / 16),
+      w = q.w / n;
+    return [...Array(n).keys()].map((i) => ({ ...q, w, x: q.x + i * w, cx: q.x + (i + 0.5) * w, cy: q.y, tol: 5, doomed: true }));
+  };
+  // move the decks, and take everything standing on them along
+  function carry(move) {
+    const surf = surfaces(),
+      on = (o, r) =>
+        surf
+          .filter((s) => Math.abs(o.y - s.y) < 0.01 && o.x + r > s.x && o.x - r < s.x + s.w)
+          .sort((a, b) => Math.abs(a.x + a.w / 2 - o.x) - Math.abs(b.x + b.w / 2 - o.x))[0];
+    const riders = [];
+    for (const p of sim.props) if (!p.fly) riders.push([p, on(p, 3)]);
+    for (const q of sim.items) riders.push([q, on(q, 2)]);
+    for (const f of sim.f) if (playing(f) && f.ground) riders.push([f, on(f, 6)]);
+    const was = new Map(surf.map((s) => [s, s.x]));
+    const px = new Map(sim.props.map((p) => [p, p.x]));
+    move();
+    for (const [o, s] of riders) {
+      if (!s) continue;
+      if (s.prop) {
+        if (s.prop === o) continue;
+        o.x += s.prop.x - px.get(s.prop);
+        o.y = s.prop.y - PROPS[s.prop.type].h;
+      } else {
+        o.x += s.x - was.get(s);
+        o.y = s.y;
+      }
+    }
+  }
   return {
+    // Leviathan eats one half of the ship and everyone on it. The other half tips toward the hole and goes down,
+    // while a second ship comes alongside, takes everybody on and becomes the new stage.
+    devour(t) {
+      const d = sim.hz.dir, // the half that gets eaten
+        S = STAGES.leviathan,
+        B = sim.ship,
+        D = DEVOUR,
+        mine = (q) => (q.x + q.w / 2 - 320) * d > 0;
+      if (t === 1) for (const q of sim.floor) q.doomed = mine(q);
+      if (t < D.snap) sim.rumble = (t / D.snap) * 2;
+      if (t === D.snap - 34) emit('rise', { x: 320 + d * 150 });
+      if (t === D.snap) {
+        emit('chomp', { x: 320 + d * 150, dir: d });
+        sim.floor = sim.floor.filter((q) => !mine(q)).flatMap(slice);
+        sim.plats = sim.plats.filter((q) => !mine(q)).flatMap(slice);
+        B.half = -d;
+        for (const p of [...sim.props]) if ((p.x - 320) * d > 0) breakProp(p);
+        sim.items = sim.items.filter((q) => (q.x - 320) * d <= 0);
+        for (const f of sim.f)
+          if (playing(f) && (f.x - 320) * d > 6) {
+            if (f.inv > 0) {
+              // just back from heaven: he spits you out
+              f.vx = -d * 5;
+              f.vy = -7;
+              f.ground = false;
+              f.jumps = 1;
+            } else lose(f, 'eaten');
+          }
+      }
+      if (t < D.snap) return;
+      if (t === D.sail) {
+        emit('sail', { dir: d });
+        B.next = d * 580;
+        for (const q of S.floor) sim.floor.push({ ...q, hx: q.x, x: q.x + B.next, dy: 0, gone: false });
+        for (const q of S.plats) sim.plats.push({ ...q, hx: q.x, x: q.x + B.next });
+        sim.floor.sort((a, b) => a.x - b.x);
+      }
+      carry(() => {
+        B.ang = 0.2 * smooth(ramp(t, D.snap, 290)) + 0.08 * ramp(t, 290, D.sunk);
+        B.dy = 34 * ramp(t, 200, 480) + 130 * ramp(t, 480, D.sunk) ** 2;
+        const r = d * B.ang,
+          px = 320 - d * 132,
+          c = Math.cos(r),
+          s = Math.sin(r);
+        for (const q of [...sim.floor, ...sim.plats])
+          if (q.tol) {
+            q.x = px + (q.cx - px) * c - (q.cy - 294) * s - q.w / 2;
+            q.y = 294 + B.dy + (q.cx - px) * s + (q.cy - 294) * c;
+          }
+        if (B.next !== null) {
+          const was = B.next;
+          B.next = d * (580 - (580 - D.gap) * smooth(ramp(t, D.sail, D.here)) - D.gap * smooth(ramp(t, D.glide, D.end)));
+          for (const q of [...sim.floor, ...sim.plats]) if (q.hx !== undefined) q.x = q.hx + B.next;
+          // anyone coming down from heaven comes down over the ship, wherever it has got to
+          if (t > D.glide) for (const f of sim.f) if (f.st === 'descend') f.x += B.next - was;
+        }
+      });
+      // wet, tilting deck: everything slides toward the hole
+      const steep = B.ang * 3;
+      for (const q of sim.floor)
+        if (q.tol)
+          for (const f of sim.f) if (playing(f) && f.ground && f.y === q.y && f.x >= q.x && f.x < q.x + q.w) f.x += d * steep;
+      if (t === D.here) emit('alongside', { dir: d });
+      if (t === D.sunk) {
+        sim.floor = sim.floor.filter((q) => !q.tol);
+        sim.plats = sim.plats.filter((q) => !q.tol);
+        B.sunk = true;
+      }
+      if (t >= D.end) {
+        sim.refit(B.k ^ 1);
+        restock();
+        emit('rescued');
+        done();
+      }
+    },
     // the sea closes in: whoever is in the water gets slapped back toward the middle
     walls(t) {
       if (t < 110) sim.rumble = t / 110;

@@ -1,10 +1,10 @@
 // Plays the pre-rendered metal, sound effects and announcer (web/audio/*.mp3).
 const SFX =
-  'punch1 punch2 heavy swing swingbig slash block shieldbreak bow jump djump land poof pickup legend break wood trumpet water fire neigh ark angels die fall splat quake slab dark thunder stampede warn tables coin select ready tick gong rooster baa roar gulp burp hiss munch charged eagle whirl smooch'.split(
+  'punch1 punch2 heavy swing swingbig slash block shieldbreak bow jump djump land poof pickup legend break wood trumpet water fire neigh ark angels die fall splat quake slab dark thunder stampede warn tables coin select ready tick gong rooster baa roar gulp burp hiss munch chomp levi charged eagle whirl smooch'.split(
     ' ',
   );
 const VOX = (
-  'title choose vote three two one fight tetelestai golgotha temple manger redsea babel whale den furnace tomb eden dagon stone serpent roof walls babble gulp lions flames team wave1 wave2 wave3 ' +
+  'title choose vote three two one fight tetelestai golgotha temple manger redsea babel whale den furnace tomb eden dagon stone serpent roof leviathan devour rescue walls babble gulp lions flames team wave1 wave2 wave3 ' +
   'sp_peter sp_andrew sp_james sp_john sp_philip sp_bart sp_matthew sp_thomas sp_less sp_thad sp_simon sp_judas goliath fallen defeat stampede earthquake darkness tables ark smote final peter andrew james john philip bart matthew thomas less thad simon judas'
 ).split(' ');
 let ac, master, music, duck, voxBus, sfxBus;

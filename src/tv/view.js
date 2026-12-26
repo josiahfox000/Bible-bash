@@ -424,6 +424,9 @@ export function createView({ quiet = false } = {}) {
           fx.push({ k: 'column', x: e.x, y: e.y, t: 0, col: c });
           burst(e.x, Math.min(H - 4, e.y), 40, [c, '#fff'], 7, { a: e.y >= H - 6 ? -1.57 : e.x < 320 ? 0 : 3.14, w: 1 });
           shake = Math.max(shake, 7);
+        } else if (e.how === 'eaten') {
+          fx.push({ k: 'soul', x: e.x, y: Math.min(e.y, 250), t: 0, id: e.id });
+          pop('GULP!', e.x, Math.max(60, e.y - 64), '#3cc8b0', 70);
         } else if (e.how === 'ark') {
           snd('ark', 1);
           voice('smote', 1);
@@ -498,6 +501,10 @@ export function createView({ quiet = false } = {}) {
           snd('hiss', 1);
           voice('serpent');
           ban('THE SERPENT!', ['#fff', '#e8ffb0', '#8ad83a', '#2f7a1c'], 85);
+        } else if (e.kind === 'devour') {
+          snd('levi', 1);
+          voice('devour');
+          ban('LEVIATHAN!', ['#fff', '#c8fff0', '#3cc8b0', '#0e6a68'], 110);
         } else if (e.kind === 'roof') {
           snd('quake', 1);
           voice('roof');
@@ -537,6 +544,36 @@ export function createView({ quiet = false } = {}) {
       case 'lions':
         snd('roar', 0.8);
         shake = 5;
+        break;
+      case 'rise':
+        snd('water', 1);
+        snd('levi', 0.7);
+        shake = 9;
+        break;
+      case 'chomp':
+        snd('chomp', 1);
+        shake = 20;
+        for (let i = 0; i < 90; i++)
+          part(
+            320 + e.dir * (10 + Math.random() * 270),
+            200 + Math.random() * 110,
+            (Math.random() - 0.5) * 9,
+            -3 - Math.random() * 7,
+            60,
+            ['#c8945a', '#6e4424', '#fff', '#8e2832'][i & 3],
+            2 + (i % 4),
+          );
+        break;
+      case 'sail':
+        snd('burp', 0.9);
+        break;
+      case 'alongside':
+        snd('trumpet', 0.7);
+        voice('rescue');
+        ban('ABANDON SHIP!', ['#fff', '#d8ffd0', '#5dff5a', '#24641f'], 90);
+        break;
+      case 'rescued':
+        snd('ready', 0.7);
         break;
       case 'loose':
         snd('swingbig', 0.8);

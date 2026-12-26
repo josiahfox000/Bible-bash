@@ -154,6 +154,7 @@ export const LOOK = {
   shad: { skin: 'olive', cloth: 'blue', trim: 'gold', hair: 'turban', beard: 'goatee', hc: 'black', robe: 1, scale: 0.78 },
   mesh: { skin: 'tan', cloth: 'green', trim: 'gold', hair: 'turban', beard: 'full', hc: 'black', robe: 1, scale: 0.78 },
   abed: { skin: 'brown', cloth: 'orange', trim: 'white', hair: 'turban', beard: 'none', hc: 'black', robe: 1, scale: 0.78 },
+  andrew2: { skin: 'olive', cloth: 'teal', trim: 'gold', hair: 'turban', beard: 'full', hc: 'black', robe: 1, scale: 0.8 },
   adam: { skin: 'tan', cloth: 'green', trim: 'lime', hair: 'curly', beard: 'full', hc: 'brownhair', scale: 0.8 },
   eve: { skin: 'olive', cloth: 'green', trim: 'lime', hair: 'long', beard: 'none', hc: 'redhair', robe: 1, scale: 0.74 },
   angel: { skin: 'fair', cloth: 'white', trim: 'gold', hair: 'long', beard: 'none', hc: 'gold', robe: 1, scale: 0.82 },

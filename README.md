@@ -27,4 +27,4 @@ The QR code and room code stay on the TV the whole time. Anyone who joins mid-ma
 Every disciple has a special. The blue bar fills by staying alive and by doing damage (dying halves it). When it is full, a SPECIAL button shows up on that phone. The rules are in `src/core/specials.js`, the drawing in `src/tv/specials.js`.
 
 ## Maps
-Eleven of them. Layouts are in `src/core/stages.js`, hazards in `src/core/hazards.js` (the first three are in `sim.js`), art in `src/tv/stageart*.js`. In the Garden of Eden, ripe fruit on the trees gives 15 health back when you touch it.
+Twelve of them. Layouts are in `src/core/stages.js`, hazards in `src/core/hazards.js` (the first three are in `sim.js`), art in `src/tv/stageart*.js`. Leviathan is the odd one out: its floor is eaten, tilts, sinks and is replaced by another ship (`devour` in `hazards.js`, `sim.ship`, art in `stageart4.js`; `dev/leviathan.js` draws the whole attack). In the Garden of Eden, ripe fruit on the trees gives 15 health back when you touch it.

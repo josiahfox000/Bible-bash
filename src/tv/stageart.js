@@ -6,6 +6,7 @@ import { bolt } from './sigs.js';
 import { STAGES, W, H } from '../core/stages.js';
 import { ART2 as A2, back2 as B2 } from './stageart2.js';
 import { ART3, back3 } from './stageart3.js';
+import { drawShip } from './stageart4.js';
 import { rot } from './gfx.js';
 const P = pose;
 const memo = {};
@@ -619,6 +620,7 @@ export function dove(g, x, y, c) {
   } else R(g, '#fff', x - 2, y + 2, 4, 4);
 }
 export function drawStage(g, m, sim) {
+  if (m === 'leviathan') return drawShip(g, sim);
   const F = sim ? sim.floor : STAGES[m].floor;
   F.forEach((s, i) => {
     const warn = sim?.hz.kind === 'quake' && sim.hz.t < 160 && sim.hz.segs.includes(s);

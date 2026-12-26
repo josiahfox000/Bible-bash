@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { createSim, PROPS, HP, FRUIT } from '../../src/core/sim.js';
 import { STAGES } from '../../src/core/stages.js';
-import { HAZARDS, STRIKES, VENTS, seaEdge } from '../../src/core/hazards.js';
+import { HAZARDS, STRIKES, VENTS, DEVOUR, seaEdge } from '../../src/core/hazards.js';
 import { IDS, MAPS } from '../../src/core/roster.js';
 const mk = (map, seed = 5, n = 2) =>
   createSim({ map, seed, items: false, hazards: false, players: IDS.slice(0, n).map((id) => ({ pid: id, id })) });
@@ -11,9 +11,18 @@ const run = (s, n, inp = {}) => {
   for (let i = 0; i < n; i++) s.step(inp);
 };
 const at = (f, x, y) => Object.assign(f, { x, y, vx: 0, vy: 0, inv: 0 });
-const NEW = ['redsea', 'babel', 'whale', 'den', 'furnace', 'tomb', 'eden', 'dagon'];
+const NEW = ['redsea', 'babel', 'whale', 'den', 'furnace', 'tomb', 'eden', 'dagon', 'leviathan'];
 const clean = (s) =>
-  !s.hz.kind && !s.sea && !s.water && !s.mixed && !s.lions.length && !s.rumble && !s.stone && !s.snake && !s.falls.length;
+  !s.hz.kind &&
+  !s.sea &&
+  !s.water &&
+  !s.mixed &&
+  !s.lions.length &&
+  !s.rumble &&
+  !s.stone &&
+  !s.snake &&
+  !s.falls.length &&
+  !s.ship?.half;
 
 test('every map has a layout, hazards, an announcer line and reachable platforms', () => {
   const src = readFileSync(new URL('../../src/tv/audio.js', import.meta.url), 'utf8');
@@ -223,4 +232,61 @@ test('dagon: the roof is marked before it falls, and a platform overhead shields
     if (a.hp < HP) hurt++;
   }
   assert.ok(hurt >= 6, 'standing in the open gets you hit: ' + hurt);
+});
+
+test('leviathan: eats the marked half and everyone on it, the rest goes down, and the new ship saves whoever jumps', () => {
+  for (let seed = 0; seed < 12; seed++) {
+    const s = mk('leviathan', seed, 4);
+    run(s, 70);
+    s.startHazard('devour');
+    const d = s.hz.dir;
+    const [eaten, jumper, stays, fresh] = s.f;
+    const put = () => {
+      at(eaten, 320 + d * 150, 294);
+      at(jumper, 320 - d * 60, 294);
+      at(stays, 320 - d * 170, 294);
+      at(fresh, 320 + d * 90, 294);
+    };
+    put();
+    run(s, DEVOUR.snap - 1);
+    assert.ok(
+      s.f.every((f) => f.hp === HP && f.stocks === 3),
+      'nothing before the bite',
+    );
+    put();
+    fresh.inv = 1e9;
+    run(s, 1);
+    assert.equal(eaten.stocks, 2);
+    assert.equal(eaten.how, 'eaten');
+    assert.equal(fresh.stocks, 3, 'not somebody who only just came back');
+    assert.equal(jumper.stocks + stays.stocks, 6);
+    let j = 0,
+      low = 0;
+    while (s.hz.kind) {
+      const go = s.hz.t > DEVOUR.here;
+      const on = go && (jumper.x - 320) * d > 90;
+      if (go && !on && jumper.ground && s.hz.t % 4 === 0) j++;
+      if (go && !on && !jumper.ground && jumper.vy > 0 && jumper.jumps < 2 && s.hz.t % 4 === 0) j++;
+      // hold on against the slide until the ship is there
+      const back = (320 - d * 70 - jumper.x) * d < 0 ? -d : 0;
+      s.step({
+        [jumper.pid]: { ...N0, x: on ? 0 : go ? d : back, j },
+        [stays.pid]: { ...N0, x: Math.abs(stays.x - (320 - d * 170)) > 6 ? Math.sign(320 - d * 170 - stays.x) : 0 },
+      });
+      if (stays.st === 'play') low = Math.max(low, stays.y);
+    }
+    assert.equal(jumper.stocks, 3, `seed ${seed}: the jump can be made`);
+    assert.ok(jumper.ground && jumper.y === 294, `${jumper.x} ${jumper.y}`);
+    assert.equal(stays.stocks, 2, 'going down with the ship');
+    assert.ok(low > 330);
+    assert.deepEqual(
+      s.floor.map((q) => [q.x, q.y]),
+      STAGES.leviathan.floor.map((q) => [q.x, q.y]),
+    );
+    assert.equal(s.ship.k, 1);
+    // and again on the new one
+    s.startHazard('devour');
+    run(s, DEVOUR.end + 1);
+    assert.equal(s.ship.k, 0);
+  }
 });

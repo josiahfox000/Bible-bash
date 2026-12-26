@@ -236,7 +236,7 @@ export function createWaves(sim, { hit, emit, R, playing, fighter, hitProp, brea
       T.next = sim.clock + 40;
       emit('wave', { n: sim.wave });
     } else if (T.st === 'wave') {
-      if (T.queue && sim.clock >= T.next && live < Math.min(10, 2 + n0)) {
+      if (T.queue && sim.clock >= T.next && sim.hz.kind !== 'devour' && live < Math.min(10, 2 + n0)) {
         T.queue--;
         T.next = sim.clock + 26 + R() * 40;
         spawn();

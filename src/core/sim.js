@@ -85,10 +85,16 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     snake: null, // lunging across Eden
     falls: [], // pieces of Dagon's roof
     fruit: [],
+    ship: null, // Leviathan's map: which ship, how it is tilting, and the one coming to help
     nid: 1,
   };
-  sim.floor = S.floor.map((s) => ({ ...s, dy: 0, gone: false }));
-  sim.plats = S.plats.map((p) => ({ ...p }));
+  // put the stage back to how it was drawn; k picks which of the two ships it is
+  sim.refit = (k = 0) => {
+    sim.floor = S.floor.map((s) => ({ ...s, dy: 0, gone: false }));
+    sim.plats = S.plats.map((p) => ({ ...p }));
+    if (map === 'leviathan') sim.ship = { k, half: 0, ang: 0, dy: 0, next: null, sunk: false };
+  };
+  sim.refit();
   const emit = (t, o = {}) => sim.ev.push({ t, ...o });
   const n = players.length;
   const fighter = (p, x, y, face) => ({
@@ -177,7 +183,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   const alive = () => sim.f.filter((f) => f.st !== 'out' && !f.foe);
   sim.alive = alive;
   const playing = (f) => f.st === 'play';
-  const firm = (q) => !q.gone && !(sim.hz.kind === 'quake' && sim.hz.segs.includes(q)); // floor that is here to stay
+  const firm = (q) => !q.gone && !q.doomed && !(sim.hz.kind === 'quake' && sim.hz.segs.includes(q)); // floor that is here to stay
 
   function surfaces() {
     const s = [];
@@ -195,7 +201,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     for (const s of surf) {
       if (s.prop && s.prop === self) continue;
       if (dropping && !s.solid) continue;
-      if (o.x + r > s.x && o.x - r < s.x + s.w && oy <= s.y + 0.01 && o.y >= s.y && (!best || s.y < best.y)) best = s;
+      if (o.x + r > s.x && o.x - r < s.x + s.w && oy <= s.y + (s.tol || 0.01) && o.y >= s.y && (!best || s.y < best.y)) best = s;
     }
     return best;
   }
@@ -520,9 +526,9 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
         f.st = 'descend';
         f.act = 'descend';
         f.t = 0;
-        for (let i = 0; i < 40; i++) {
+        for (let i = 0; i < 80; i++) {
           f.x = rand(170, 470);
-          if (sim.floor.some((q) => firm(q) && f.x > q.x + 8 && f.x < q.x + q.w - 8)) break; // never drop in over a hole
+          if (sim.floor.some((q) => (i < 40 ? firm(q) : !q.gone) && f.x > q.x + 8 && f.x < q.x + q.w - 8)) break; // never drop in over a hole
         }
         f.y = 60;
         f.vx = f.vy = 0;
@@ -640,7 +646,12 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
         f.x = f.x > s.x && f.x < s.x + s.w ? to : f.x + clamp(to - f.x, -2.5, 2.5); // a shoulder brushing the wall eases out
         if (!inner || l) f.vx = 0;
       }
-    const g = land(f, oy, surf, 6, f.drop > 0);
+    let g = land(f, oy, surf, 6, f.drop > 0);
+    // walking down a tilted deck: keep the feet on it
+    if (!g && was && f.vy >= 0 && !f.drop && sim.ship?.half)
+      g = surf
+        .filter((s) => s.tol && s.y > f.y && s.y < f.y + 6 && f.x + 6 > s.x && f.x - 6 < s.x + s.w)
+        .sort((a, b) => a.y - b.y)[0];
     if (g) {
       f.y = g.y;
       if (!was && f.vy > 3) emit('land', { x: f.x, y: f.y });
@@ -751,7 +762,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       }
     }
     for (const b of [...back])
-      if (sim.clock >= b.at && !(b.type === 'table' && sim.hz.kind)) {
+      if (sim.clock >= b.at && !sim.ship?.half && !(b.type === 'table' && sim.hz.kind)) {
         const seg = surf.some((s) => !s.prop && s.y === b.y && b.x > s.x && b.x < s.x + s.w);
         if (!seg) continue;
         back.splice(back.indexOf(b), 1);
@@ -776,7 +787,8 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       emit('spawn', { x, y: y - 12, type, rarity: WEAPONS[type].rarity });
     };
     sim.put = put;
-    if (sim.clock >= nextItem) {
+    const calm = !sim.ship || !sim.hz.kind; // nothing new turns up on a ship that is being eaten
+    if (calm && sim.clock >= nextItem) {
       const cnt = alive().length;
       nextItem = sim.clock + rand(170, 330) / (0.6 + cnt * 0.14);
       if (sim.items.length < 3 + cnt * 0.5) {
@@ -789,7 +801,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
           }
       }
     }
-    if (arks.length && sim.clock >= arks[0]) {
+    if (calm && arks.length && sim.clock >= arks[0]) {
       arks.shift();
       put('ark');
     }
@@ -911,6 +923,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
 
   function start(kind) {
     const h = sim.hz;
+    if (sim.ship?.half) sim.refit(sim.ship.k);
     h.kind = kind;
     h.t = 0;
     h.dir = R() < 0.5 ? 1 : -1;
@@ -935,6 +948,10 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   }
   // Clear the stage for the winner's moment.
   sim.calm = () => {
+    if (sim.ship && (sim.ship.half || sim.hz.kind)) {
+      sim.refit(sim.ship.k);
+      if (sim.winner) sim.winner.ground = false; // the screen puts them somewhere dry
+    }
     sim.hz.kind = null;
     sim.dark = sim.rumble = 0;
     sim.jesus = null;
@@ -1047,7 +1064,9 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (sim.over) sim.mixed = false;
   }
 
-  const more = moreHazards(sim, { hit, emit, R, playing, done, breakProp });
+  // a new ship comes with its own crates and barrels
+  const restock = () => back.forEach((b) => (b.at = Math.min(b.at, sim.clock + rand(20, 160))));
+  const more = moreHazards(sim, { hit, emit, R, playing, done, breakProp, lose, PROPS, surfaces, restock });
   const stepWaves = team && createWaves(sim, { hit, emit, R, playing, fighter, hitProp, breakProp, end });
   const stepSpecials = createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS });
   const NONE = { x: 0, d: 0, j: 0, a: 0 };
