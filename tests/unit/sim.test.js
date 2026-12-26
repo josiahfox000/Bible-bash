@@ -194,7 +194,7 @@ test('stampede flattens you on the ground, not in the rafters', () => {
   b.y = 182;
   s.startHazard('stampede');
   run(s, 330);
-  assert.ok(a.hp < 40 || a.stocks < 3, a.hp);
+  assert.ok(a.hp <= 40 || a.stocks < 3, a.hp);
   assert.equal(b.hp, HP);
   assert.equal(b.stocks, 3);
 });

@@ -255,9 +255,7 @@ function tick() {
         w.y = s.y;
       }
       w.x = Math.max(110, Math.min(530, w.x));
-      S.sim.dark = 0;
-      S.sim.jesus = null;
-      S.sim.rumble = 0;
+      S.sim.calm();
       au.sfx('angels', 0.8);
       au.say(w.id, 4);
     } else {
