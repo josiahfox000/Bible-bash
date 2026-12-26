@@ -122,7 +122,7 @@ export function createParty(random = Math.random) {
       q.vote = m.id;
       emit('vote', { pid, id: m.id });
       if (!p.voteEnds) p.voteEnds = now + VOTE_MS;
-    } else if (m.t === 'swap' && p.phase !== 'fight') {
+    } else if (m.t === 'swap') {
       q.ready = false;
       q.vote = null;
       if (p.voteEnds && !q.more) {

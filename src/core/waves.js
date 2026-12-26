@@ -1,6 +1,7 @@
 // Team mode: three waves of Philistines, then Goliath. Pure logic, called once per step by sim.js.
 import { createBot } from './bot.js';
 import { W } from './stages.js';
+import { FULL } from './specials.js';
 export const WAVES = 3;
 export const BOSS = { r: 26, h: 112, reach: 104, top: 152 }; // half-width and height of Goliath, and how far the club goes
 const KITS = [
@@ -60,7 +61,7 @@ export function createWaves(sim, { hit, emit, R, playing, fighter, hitProp, brea
   // ---------- Goliath
   function enter() {
     const f = F(),
-      max = 160 + n0 * 240;
+      max = 120 + n0 * 290;
     sim.boss = {
       x: 320,
       y: -40,
@@ -81,12 +82,13 @@ export function createWaves(sim, { hit, emit, R, playing, fighter, hitProp, brea
     sim.boss.floor = f.y;
     emit('goliath');
   }
-  sim.hurtBoss = (dmg, by, dir, y) => {
+  sim.hurtBoss = (dmg, by, dir, y, sp = false) => {
     const b = sim.boss;
     if (!b || b.st === 'drop' || b.st === 'dying' || sim.over || by?.foe) return false;
     b.hp = Math.max(0, b.hp - dmg);
     b.flash ||= 14; // a crowd hitting him must not turn him solid white
     if (by) by.dealt += dmg;
+    if (by && !sp) sim.charge(by, dmg / FULL);
     emit('bosshit', { x: b.x - dir * 14, y: Math.max(b.y - BOSS.h + 8, Math.min(b.y - 8, y ?? b.y - 50)), dmg, dir });
     if (!b.rage && b.hp <= b.max / 2 && b.hp > 0) {
       b.rage = true;

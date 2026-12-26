@@ -304,3 +304,88 @@ test('team mode, one phone: three waves, Goliath, a win, then a loss', { timeout
   await p.waitForSelector('#s-vote:not([hidden])', { timeout: 15000 });
   assert.deepEqual(errs, []);
 });
+
+test(
+  'a latecomer scans the code mid-match, waits, and plays the next round; SPECIAL appears when charged',
+  { timeout: 100000 },
+  async () => {
+    const errs = [],
+      c = await browser.newContext(),
+      tv = await c.newPage(),
+      pages = [];
+    tv.on('pageerror', (e) => errs.push(e.message));
+    await tv.setViewportSize({ width: 1280, height: 720 });
+    await tv.goto(`${base}?${Q}`);
+    await tv.waitForTimeout(1500);
+    await tv.click('#go');
+    await tv.waitForFunction(() => __bb.mode === 'lobby');
+    // exactly what the QR code holds
+    const url = await tv.evaluate(() => __bb.url);
+    assert.ok(!url.includes('play.html'));
+    const join = async (name, id, w, h) => {
+      const p = await (EMU ? await browser.newContext() : c).newPage();
+      p.on('pageerror', (e) => errs.push(e.message));
+      await p.setViewportSize({ width: w, height: h });
+      await p.goto(url);
+      await p.waitForURL(/play\.html/);
+      await p.fill('#name', name);
+      await p.click('#go');
+      await p.waitForSelector('#s-pick:not([hidden])');
+      await p.click(`.card[data-id=${id}]`);
+      await p.waitForSelector('.card.mine');
+      await p.click('#ready');
+      pages.push(p);
+      return p;
+    };
+    const a = await join('ANN', 'thomas', 667, 375);
+    const b = await join('BOB', 'bart', 320, 568);
+    await tv.waitForFunction(() => __bb.mode === 'vote', null, { timeout: 15000 });
+    await tv.waitForTimeout(700);
+    await tv.screenshot({ path: SHOT + 'join-vote.png' });
+    for (const p of [a, b]) {
+      await p.waitForSelector('#s-vote:not([hidden])');
+      await p.click('.map[data-id=manger]');
+    }
+    await tv.waitForFunction(() => __bb.mode === 'fight', null, { timeout: 15000 });
+    assert.ok(await a.locator('#special').isHidden());
+    // walk in mid-match
+    const late = await join('LATE', 'peter', 390, 844);
+    await late.waitForSelector('#s-wait:not([hidden]), #s-pick:not([hidden])');
+    await tv.waitForFunction(() => [...__bb.party.players.values()].some((q) => q.name === 'LATE' && q.ready));
+    assert.equal(await tv.evaluate(() => __bb.sim.f.length), 2);
+    assert.equal(await tv.evaluate(() => __bb.mode), 'fight');
+    await tv.screenshot({ path: SHOT + 'join-fight.png' });
+    // charge both bars: the button shows up, works, and goes away
+    await tv.evaluate(() => __bb.sim.f.forEach((f) => (f.sp = 1)));
+    await a.waitForSelector('#special:not([hidden])');
+    await b.waitForSelector('#special:not([hidden])');
+    await a.screenshot({ path: SHOT + 'special-land.png' });
+    await b.screenshot({ path: SHOT + 'special-port.png' });
+    for (const p of [a, b]) {
+      const box = (id) => p.locator(id).boundingBox(),
+        s = await box('#special'),
+        f = await box('#fight'),
+        j = await box('#jump'),
+        v = p.viewportSize();
+      assert.ok(s.y >= 0 && s.y + s.height <= Math.min(f.y, j.y) + 1, 'above both buttons ' + JSON.stringify([s, f, j]));
+      assert.ok(s.x >= 0 && s.x + s.width <= v.width + 1);
+    }
+    await a.locator('#special').dispatchEvent('pointerdown', { pointerId: 5, bubbles: true });
+    await tv.waitForFunction(() => __bb.sim.f.find((f) => f.id === 'thomas').act === 'special', null, { timeout: 4000 });
+    await tv.screenshot({ path: SHOT + 'special-tv.png' });
+    await a.waitForSelector('#special', { state: 'hidden', timeout: 4000 });
+    // finish it: the latecomer is in the next one with no refresh
+    await tv.evaluate(() => {
+      const f = __bb.sim.f.find((q) => q.id === 'bart');
+      Object.assign(f, { stocks: 1, st: 'play', inv: 0, y: 500, x: 20 });
+    });
+    await tv.waitForFunction(() => __bb.mode === 'finish' && __bb.t > 280, null, { timeout: 15000 });
+    await tv.screenshot({ path: SHOT + 'join-finish.png' });
+    await late.waitForSelector('#s-vote:not([hidden])', { timeout: 25000 });
+    for (const p of [a, b, late]) await p.click('.map[data-id=den]');
+    await tv.waitForFunction(() => __bb.mode === 'intro' && __bb.sim.f.some((f) => f.name === 'LATE'), null, { timeout: 15000 });
+    assert.equal(await tv.evaluate(() => __bb.sim.f.length), 3);
+    await late.waitForSelector('#s-pad:not([hidden])');
+    assert.deepEqual(errs, []);
+  },
+);

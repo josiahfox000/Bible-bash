@@ -1,4 +1,4 @@
-// The phone: join, pick, ready, vote, and then it's just a joystick and two buttons.
+// The phone: join, pick, ready, vote, and then it's just a joystick, two buttons and SPECIAL when it's charged.
 import { openPlayer, roomExists } from '../net/index.js';
 import { pack } from '../net/input.js';
 import { ROSTER, MAPS, byId } from '../core/roster.js';
@@ -165,7 +165,7 @@ for (const [id, d] of [
   ['more', 1],
 ])
   $(id).onclick = () => net.send({ t: 'cpus', d });
-$('swap').onclick = () => net.send({ t: 'swap' });
+$('swap').onclick = $('swap2').onclick = () => net.send({ t: 'swap' });
 function onRoom(r) {
   if (r?.g !== 'bb' || !net) return;
   if (r.taken) {
@@ -198,6 +198,8 @@ function onRoom(r) {
   document.body.style.setProperty('--me', col);
   if (me.m) {
     show('s-pad');
+    if (me.sp && $('special').hidden) navigator.vibrate?.(60);
+    $('special').hidden = !me.sp;
     if (!history.state?.pad) history.pushState({ pad: 1 }, ''); // something for a stray back-swipe to eat
     return;
   }
@@ -241,9 +243,9 @@ function onRoom(r) {
   show('s-wait');
 }
 // ---------- controller
-const st = { seq: Date.now(), x: 0, d: 0, j: 0, a: 0 };
+const st = { seq: Date.now(), x: 0, d: 0, j: 0, a: 0, s: 0 };
 // Carry on counting after a refresh: the TV reads any change in the count as a press.
-[st.j, st.a] = (keep('bb-n') || '0|0').split('|').map(Number);
+[st.j, st.a, st.s = 0] = (keep('bb-n') || '0|0|0').split('|').map(Number);
 let stick = null,
   lastDown = null,
   ox = 0,
@@ -253,6 +255,7 @@ const BTN = { j: 'jump', a: 'fight' },
 const lit = () => {
   const on = [...held.values()];
   for (const k in BTN) $(BTN[k]).classList.toggle('down', on.includes(k));
+  $('special').classList.toggle('down', on.includes('s'));
 };
 const send = () => {
   st.seq++;
@@ -353,7 +356,7 @@ const spots = () =>
 $('btns').addEventListener('pointerdown', (e) => {
   e.preventDefault();
   const on = e.target.id,
-    k = on === BTN.j ? 'j' : on === BTN.a ? 'a' : nearest(e.clientX, e.clientY, spots(), 2);
+    k = on === 'special' ? 's' : on === BTN.j ? 'j' : on === BTN.a ? 'a' : nearest(e.clientX, e.clientY, spots(), 2);
   if (k) press(e.pointerId, k);
 });
 $('btns').addEventListener('pointermove', (e) => {
@@ -403,11 +406,11 @@ document.addEventListener('visibilitychange', () => {
     if (net) wake();
     return;
   }
-  keep('bb-n', `${st.j}|${st.a}`);
+  keep('bb-n', `${st.j}|${st.a}|${st.s}`);
   rest(true);
   if (document.body.classList.contains('pad')) for (let i = 0; i < 3; i++) send(); // the page may freeze now, so make sure "let go" gets through
 });
-addEventListener('pagehide', () => keep('bb-n', `${st.j}|${st.a}`));
+addEventListener('pagehide', () => keep('bb-n', `${st.j}|${st.a}|${st.s}`));
 // The phone can refuse or drop the keep-awake request; ask again on a later tap.
 addEventListener('pointerup', () => {
   if (net && (!lock || lock.released) && Date.now() - asked > 5000) wake();

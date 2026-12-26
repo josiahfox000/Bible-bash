@@ -49,6 +49,11 @@ def growl(f0, f1, d, am=28, lo=180, hi=1500):
 S['roar'] = reverb(growl(150, 75, 1.3) * np.minimum(1, t_(1.3) / .12) * np.minimum(1, (1.3 - t_(1.3)) / .6), 1.2, .35)
 S['gulp'] = reverb(mix((0, rumble(1.2) * env(1.2, .6, .2)), *[(.25 + i * .28, .9 * sweep(.24, 130 + 30 * i, 420 + 60 * i, -.12 if False else .1) * env(.24, .1, .02)) for i in range(3)]), 1, .4)
 S['burp'] = reverb(growl(95, 60, 1.5, 19, 120, 1100) * np.minimum(1, t_(1.5) / .04) * np.minimum(1, (1.5 - t_(1.5)) / .3), 1.6, .4)
+S['charged'] = reverb(mix(*[(i * .055, clang([f, f * 2.01], .35, .14)) for i, f in enumerate([440, 554, 659, 880, 1109, 1319])], (0, .5 * whoosh(.4, 600, 5000))), .9, .4)
+def cry(d): t = t_(d); f = np.linspace(2900, 1900, len(t)) * (1 + .03 * np.sin(2 * np.pi * 34 * t)); return np.tanh(2 * sum(np.sin(h * 2 * np.pi * np.cumsum(f) / SR) / h for h in (1, 2, 3))) * np.sin(np.pi * np.linspace(0, 1, len(t))) ** .4
+S['eagle'] = reverb(mix((0, cry(.55)), (.5, .8 * cry(.4)), (0, .5 * whoosh(.7, 300, 1800))), 1.4, .4)
+S['whirl'] = filt(noise(1.9), 'bandpass', [250, 1900]) * (1 + .6 * np.sin(2 * np.pi * 7 * t_(1.9))) * np.minimum(1, t_(1.9) / .3) * np.minimum(1, (1.9 - t_(1.9)) / .4)
+S['smooch'] = mix((0, .8 * sweep(.16, 500, 1500, -.12 if False else .2) * env(.16, .1, .03)), (.15, hit(260, .12, 2600, .9)), (.17, .5 * clang([1700, 2300], .2, .06)))
 # TV speakers play almost nothing below 150 Hz, so the deep hits also need cracks and rubble higher up.
 def rubble(d, tau, lo=250, hi=1600): return filt(noise(d), 'bandpass', [lo, hi]) * env(d, tau, .004)
 S['heavy'] = mix((0, norm(S['heavy'])), (0, 1.1 * norm(rubble(.3, .06))))

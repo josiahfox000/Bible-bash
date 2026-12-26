@@ -366,6 +366,30 @@ input::placeholder {
   bottom: 9%;
   background: radial-gradient(circle at 35% 28%, #a8ccff, #2f6ad8 45%, #101c58);
 }
+#btns #special {
+  left: 6px;
+  right: var(--r);
+  top: max(8px, env(safe-area-inset-top));
+  width: auto;
+  height: calc(26% - 18px);
+  min-height: 54px;
+  aspect-ratio: auto;
+  border-radius: 18px;
+  font-size: 16px;
+  color: #12080f;
+  text-shadow: none;
+  background: linear-gradient(#fff, #7ff4ff 40%, #18b0d8);
+  animation: ready 0.5s steps(2) infinite;
+}
+#btns #special[hidden] {
+  display: none;
+}
+@keyframes ready {
+  50% {
+    border-color: #fff;
+    box-shadow: 0 0 24px 6px #5ff0ff;
+  }
+}
 #btns .down {
   transform: scale(0.92);
   filter: brightness(1.4);
@@ -428,6 +452,12 @@ input::placeholder {
   #jump {
     bottom: var(--b);
     right: 34px;
+  }
+  #btns #special {
+    top: auto;
+    bottom: calc(var(--b) + var(--s) * 2 + 32px);
+    height: 74px;
+    font-size: 13px;
   }
 }
 #net,

@@ -85,7 +85,35 @@ test('13th player is turned away; names are cleaned and unique', () => {
   assert.notEqual(r.players.get('a').name, r.players.get('b').name);
 });
 test('controller strings survive the trip and junk is refused', () => {
-  assert.deepEqual(unpack(pack({ seq: 5, x: -1, d: 1, j: 3, a: 9 })), { seq: 5, x: -1, d: 1, j: 3, a: 9 });
+  assert.deepEqual(unpack(pack({ seq: 5, x: -1, d: 1, j: 3, a: 9, s: 2 })), { seq: 5, x: -1, d: 1, j: 3, a: 9, s: 2 });
   assert.equal(unpack('hi'), null);
   assert.equal(unpack('1|99|0|0|0').x, 1);
+});
+
+test('someone who walks in mid-match picks, readies and is in the next round, without stopping this one', () => {
+  const p = createParty(() => 0);
+  for (const [i, id] of ['peter', 'andrew'].entries()) {
+    p.intent('p' + i, { t: 'join', name: 'P' + i }, 0);
+    p.intent('p' + i, { t: 'pick', id }, 0);
+    p.intent('p' + i, { t: 'ready', on: 1 }, 0);
+  }
+  p.goVote();
+  p.force(0);
+  assert.equal(p.phase, 'fight');
+  p.intent('late', { t: 'join', name: 'LATE' }, 10);
+  p.intent('late', { t: 'pick', id: 'peter' }, 11);
+  assert.equal(p.players.get('late').pick, null, 'taken');
+  p.intent('late', { t: 'pick', id: 'john' }, 12);
+  p.intent('late', { t: 'ready', on: 1 }, 13);
+  assert.equal(p.phase, 'fight');
+  assert.ok(!p.inMatch('late'));
+  // and can still change their mind while waiting
+  p.intent('late', { t: 'swap' }, 14);
+  p.intent('late', { t: 'pick', id: 'judas' }, 15);
+  p.intent('late', { t: 'ready', on: 1 }, 16);
+  p.finish();
+  p.goVote();
+  p.force(20);
+  assert.ok(p.inMatch('late'));
+  assert.equal(p.match.length, 3);
 });

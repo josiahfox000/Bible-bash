@@ -1,6 +1,7 @@
 // Bible Bash rules. Pure logic, 60 steps a second, no drawing. The TV runs it; tests run it headless.
 import { STAGES, W, H } from './stages.js';
 import { createWaves } from './waves.js';
+import { createSpecials, FULL, ALIVE } from './specials.js';
 import { HAZARDS, STRIKES, moreHazards } from './hazards.js';
 export const HP = 100,
   STOCKS = 3,
@@ -49,7 +50,7 @@ export function rng(seed) {
   };
 }
 
-export function createSim({ map, players, seed = Date.now(), items = true, hazards = true, team = false }) {
+export function createSim({ map, players, seed = Date.now(), items = true, hazards = true, team = false, specials = true }) {
   const R = rng(seed),
     S = STAGES[map];
   const rand = (a, b) => a + R() * (b - a);
@@ -122,6 +123,9 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     cd: {},
     flash: 0,
     dealt: 0,
+    sp: 0, // special bar, 0..1
+    ls: null,
+    bufS: 0,
   });
   players.forEach((p, i) => {
     const x = n === 1 ? 320 : 110 + (420 * i) / (n - 1);
@@ -190,6 +194,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   function lose(f, how) {
     if (!playing(f) || sim.over) return;
     f.stocks--;
+    f.sp *= 0.5; // staying alive is half the point
     f.weapon = null;
     f.shield = 0;
     f.chariot = 0;
@@ -240,7 +245,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   }
 
   // One place for all damage. src = where it came from, so the shield knows front from back.
-  function hit(f, { dmg, kb, dir, up = 0.62, by = null, srcX, kind = 'hit', heavy = false, max = 11 }) {
+  function hit(f, { dmg, kb, dir, up = 0.62, by = null, srcX, kind = 'hit', heavy = false, max = 11, sp = false }) {
     if (!playing(f) || f.inv > 0 || sim.over) return false;
     if (team && by && by !== f && !by.foe === !f.foe) return false; // no friendly fire
     if (by?.foe) dmg *= by.pow;
@@ -258,6 +263,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (by) {
       f.last = { pid: by.pid, at: sim.clock };
       by.dealt += d;
+      if (!sp && specials && by !== f) sim.charge(by, d / FULL); // a special doesn't pay for the next one
     }
     const k = Math.min(max, kb * (0.6 + 1.4 * (1 - f.hp / f.max)));
     if (!f.chariot) {
@@ -414,6 +420,14 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   }
   function act(f) {
     // attack timeline
+    if (f.wk === 'special') {
+      if (f.t >= f.dur) {
+        f.act = 'idle';
+        f.t = 0;
+        f.dur = 0;
+      }
+      return;
+    }
     const w = WEAPONS[f.wk],
       t = f.t;
     if (w.active && t >= w.wind && t < w.wind + w.active) strike(f, w, w.reach + (f.wk === 'sword' ? (f.weapon.lv - 1) * 10 : 0));
@@ -459,7 +473,13 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (f.lj === null) {
       f.lj = inp.j;
       f.la = inp.a;
+      f.ls = inp.s || 0;
     }
+    const s = inp.s ?? f.ls;
+    if (s !== f.ls) {
+      f.ls = s;
+      f.bufS = 24;
+    } else if (f.bufS) f.bufS--;
     if (inp.j !== f.lj) {
       f.lj = inp.j;
       f.bufJ = 8;
@@ -522,7 +542,13 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (f.stun > 0) f.stun--;
     if (f.drop) f.drop--;
     if (f.coy) f.coy--;
+    if (specials) sim.charge(f, 1 / ALIVE);
     const free = f.stun === 0;
+    if (f.bufS && free && f.sp >= 1 && !f.chariot && !sim.over) {
+      f.bufS = 0;
+      sim.startSpecial(f);
+    }
+    const casting = f.dur > 0 && f.wk === 'special';
     const busy = f.dur > 0;
     if (f.chariot) {
       if (Math.abs(inp.x) > 0.3) f.face = Math.sign(inp.x);
@@ -569,7 +595,8 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       f.vx *= f.ground ? 0.9 : 0.985;
       if (!f.ground) f.vx += inp.x * 0.05;
     }
-    if (free && f.bufJ && f.jumps < 2) {
+    if (casting) sim.cast(f, inp);
+    else if (free && f.bufJ && f.jumps < 2) {
       f.bufJ = 0;
       const air = !f.ground && !f.coy; // a few steps of grace after running off an edge
       f.coy = 0;
@@ -581,7 +608,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       } else f.jumps = 1;
       emit(air ? 'djump' : 'jump', { x: f.x, y: f.y });
     }
-    if (inp.d && f.ground && !f.drop) {
+    if (inp.d && f.ground && !f.drop && !casting) {
       f.drop = 12;
     }
     if (f.dur > 0 && !f.chariot && free) act(f);
@@ -881,6 +908,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     sim.jesus = null;
     sim.beasts.length = sim.lions.length = 0;
     sim.boss = null;
+    sim.fx.length = 0;
     if (sim.shocks) sim.shocks.length = 0;
     sim.sea = sim.water = 0;
     sim.mixed = false;
@@ -987,6 +1015,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
 
   const more = moreHazards(sim, { hit, emit, R, playing, done });
   const stepWaves = team && createWaves(sim, { hit, emit, R, playing, fighter, hitProp, breakProp, end });
+  const stepSpecials = createSpecials(sim, { hit, emit, playing, hitProp, bopLion, land, PROPS });
   const NONE = { x: 0, d: 0, j: 0, a: 0 };
   sim.step = (inputs) => {
     if (sim.freeze > 0) {
@@ -1004,6 +1033,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     stepProps(surf);
     if (!sim.over) stepItems(surf);
     stepShots();
+    stepSpecials(surf);
   };
   sim.remove = (pid) => {
     const f = sim.f.find((q) => q.pid === pid);

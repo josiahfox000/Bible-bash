@@ -88,19 +88,22 @@ async function openRoom(fresh) {
     } catch {
       /* start with an empty room */
     }
-  const u = new URL('play.html', location.href);
+  const u = new URL('.', location.href); // index.html sends phones on to the controller: a shorter link makes a chunkier code
   u.search = '';
   u.searchParams.set('r', code);
   for (const k of ['net', 'emu']) if (params.has(k)) u.searchParams.set(k, params.get(k));
   S.url = u.href;
   const q = QRCode.create(u.href, { errorCorrectionLevel: 'L' }).modules;
-  const n = q.size,
-    k = Math.max(2, Math.floor(132 / (n + 6)));
-  S.qr = art((n + 6) * k, (n + 6) * k, (c, w) => {
-    R(c, '#fff', 0, 0, w, w);
-    for (let y = 0; y < n; y++)
-      for (let x = 0; x < n; x++) if (q.data[y * n + x]) R(c, '#12080f', (x + 3) * k, (y + 3) * k, k, k);
-  });
+  const n = q.size;
+  const paint = (k, m) =>
+    art((n + m * 2) * k, (n + m * 2) * k, (c, w) => {
+      R(c, '#fff', 0, 0, w, w);
+      for (let y = 0; y < n; y++)
+        for (let x = 0; x < n; x++) if (q.data[y * n + x]) R(c, '#12080f', (x + m) * k, (y + m) * k, k, k);
+    });
+  S.qr = paint(Math.max(2, Math.floor(136 / (n + 6))), 3);
+  S.qrVote = paint(Math.max(2, Math.floor(104 / (n + 4))), 2);
+  S.qrFight = paint(2, 2);
   S.net.onIntent((pid, m) => S.party.intent(pid, m, Date.now()));
   S.net.onPresence((pid, on) => {
     S.party.presence(pid, on, Date.now());
@@ -134,6 +137,7 @@ function handle(e) {
   const P = S.party,
     q = P.players.get(e.pid);
   if (e.t === 'join' || e.t === 'cpus') au.sfx('coin');
+  if (e.t === 'join' && S.sim && q) S.hello = { name: q.name, until: S.clock + 260 };
   if (e.t === 'pick') {
     S.picked[e.id] = S.clock;
     au.sfx('select');
@@ -209,6 +213,9 @@ function room() {
 }
 function publish() {
   const s = S.party.snapshot();
+  if (S.mode === 'fight')
+    for (const q of s.players)
+      if (q.m && !q.cpu && S.sim.f.some((f) => f.pid === q.pid && f.sp >= 1 && f.st === 'play')) q.sp = 1; // the phone shows its SPECIAL button
   S.net.publish(s);
   sessionStorage.setItem('bb-cpus', S.party.cpus);
   sessionStorage.setItem('bb-mode', S.party.mode);
@@ -230,7 +237,7 @@ function sleepers() {
   for (const f of S.sim.f) {
     if (f.st === 'out' || f.st === 'dying' || S.sim.over || f.foe || isCpu(f.pid)) continue;
     const i = S.inputs[f.pid],
-      k = i ? `${i.j}|${i.a}` : '',
+      k = i ? `${i.j}|${i.a}|${i.s}` : '',
       w = (S.awake[f.pid] ||= { k, at: S.t });
     if (w.k !== k || i?.x || i?.d) {
       w.k = k;
@@ -450,7 +457,7 @@ function drawLobby() {
     g.drawImage(q, X + 76 - (q.width >> 1), 50);
     const y = 50 + q.width + 6;
     text(g, 'OR GO TO', X + 76, y, '#b89ac8', 0.5);
-    const u = S.url.replace(/^https?:\/\//, '').replace(/play\.html.*$/, '');
+    const u = S.url.replace(/^https?:\/\//, '').replace(/\?.*$/, '');
     const parts = tw(u) > 148 ? [u.slice(0, u.indexOf('/')), u.slice(u.indexOf('/'))] : [u];
     parts.forEach((p, i) => text(g, p, X + 76, y + 11 + i * 10, '#fff', 0.5));
     const y2 = y + 12 + parts.length * 10;
@@ -507,11 +514,25 @@ function drawVote() {
   big(g, 'VOTE FOR A BATTLEGROUND', 320, 12, 2);
   const P = S.party,
     all = [...P.players.values()].filter((q) => !q.cpu);
+  // anyone can still walk in: the way to join never leaves the screen
+  plate(532, 40, 102, 280, '#1a0c24');
+  text(g, 'JOIN IN', 583, 46, '#ffe14a', 0.5);
+  if (S.qrVote) {
+    const q = S.qrVote,
+      y = 58 + q.height;
+    g.drawImage(q, 583 - (q.width >> 1), 57);
+    text(g, 'ROOM CODE', 583, y + 8, '#b89ac8', 0.5);
+    big(g, S.code, 584, y + 20, 2);
+    const n = P.robots().length;
+    if (P.mode === 'team') big(g, 'VS GOLIATH', 583, y + 56, 1, ['#fff', '#ffb0a0', '#ff5a40', '#d02a22']);
+    text(g, `${P.live().length} HERE`, 583, y + 76, '#5dff5a', 0.5);
+    if (n) text(g, `+ ${n} CPU${n > 1 ? 'S' : ''}`, 583, y + 88, '#ffe14a', 0.5);
+  }
   const best = Math.max(1, ...MAPS.map((m) => all.filter((q) => q.vote === m.id).length));
   MAPS.forEach((m, i) => {
-    const w = 148,
+    const w = 122,
       h = 76,
-      x = 12 + (i % 4) * 156,
+      x = 7 + (i % 4) * 130,
       y = 40 + Math.floor(i / 4) * 146,
       v = all.filter((q) => q.vote === m.id);
     const lead = v.length === best;
@@ -525,14 +546,14 @@ function drawVote() {
     }
     big(g, m.name, x + w / 2, y + h + 5, 1);
     plate(x, y + 94, w, 40, '#1a0c24', '#6a3a5a');
-    // up to three voters get their names; a crowd is just faces
-    const few = v.length < 4,
-      col = few ? 48 : 24;
+    // up to two voters get their names; a crowd is just faces
+    const few = v.length < 3,
+      col = few ? 59 : 20;
     v.forEach((q, k) => {
-      const cx = x + 2 + (k % (few ? 3 : 6)) * col + col / 2,
+      const cx = x + 2 + (k % (few ? 2 : 6)) * col + col / 2,
         cy = y + 96 + (few ? 4 : Math.floor(k / 6) * 19);
       g.drawImage(headIcon(q.pick), Math.round(cx - 8), cy);
-      if (few) text(g, fitName(q.name, 46), cx, cy + 20, byId[q.pick].color, 0.5);
+      if (few) text(g, fitName(q.name, 57), cx, cy + 20, byId[q.pick].color, 0.5);
     });
   });
   const wait = all.filter((q) => q.on && q.ready && !q.vote).map((q) => q.name),
@@ -546,15 +567,42 @@ function drawVote() {
     R(g, '#000', 0, 0, W, H);
     g.restore();
   }
-  text(g, 'ROOM ' + S.code, W - 6, 4, '#ffab52', 1);
-  const n = P.robots().length;
-  if (n) text(g, `+ ${n} CPU${n > 1 ? 'S' : ''}`, 6, 4, '#ffab52', 0);
-  if (P.mode === 'team') text(g, 'VS GOLIATH', 6, n ? 15 : 4, '#ff8a6a', 0);
 }
 export function logo(x, y, t) {
   const bob = Math.sin(t * 0.04) * 2;
   big(g, 'BIBLE', x, y + bob, 7, ['#fff', '#fff6b0', '#ffe14a', '#ffb02a', '#ff7a1e', '#d3321d'], 0.5, '#2a0610', 1);
   big(g, 'BASH', x, y + 62 + bob, 8, ['#fff', '#ffd0b0', '#ff8a5a', '#ff4a2a', '#c81c1c', '#7a0c1c'], 0.5, '#2a0610', 1);
+}
+// During a match: a scannable code in the corner under the stage, and who is waiting for the next round.
+function drawJoin() {
+  const q = S.qrFight;
+  if (!q || S.mode === 'title') return;
+  const x = W - q.width - 4,
+    y = H - q.height - 4;
+  R(g, '#12080f', x - 2, y - 13, q.width + 4, q.height + 15);
+  R(g, '#ffcf45', x - 1, y - 12, q.width + 2, q.height + 13);
+  R(g, '#1a0c24', x, y - 11, q.width, 11);
+  text(g, 'JOIN ' + S.code, x + q.width / 2, y - 9, '#ffe14a', 0.5);
+  g.drawImage(q, x, y);
+  // never hide a fighter clawing their way back up
+  if (S.mode === 'fight')
+    for (const f of S.sim.f)
+      if (f.st === 'play' && f.x > x - 14 && f.y > y - 10) drawFighter(g, f, S.sim.clock, { outline: byId[f.id].color });
+  const wait = S.party.live().filter((p) => !p.m && !S.party.inMatch(p.pid));
+  if (S.hello?.until > S.clock) big(g, `${S.hello.name} IS IN NEXT ROUND!`, 6, H - 14, 1, ['#fff', '#b8ffb0', '#5dff5a'], 0);
+  else if (wait.length)
+    text(
+      g,
+      roll(
+        'NEXT ROUND: ',
+        wait.map((p) => p.name),
+        S.sim?.team ? 100 : 230,
+      ),
+      6,
+      H - 11,
+      '#5dff5a',
+      0,
+    );
 }
 function drawFinish() {
   const s = S.sim,
@@ -665,10 +713,13 @@ function draw() {
     text(g, '1 TO 12 PLAYERS ON THEIR PHONES - ADD CPUS IF YOU LIKE', 320, 300, '#ffab52', 0.5);
   } else if (S.mode === 'lobby') drawLobby();
   else if (S.mode === 'vote') drawVote();
-  else if (S.mode === 'finish') drawFinish();
-  else {
+  else if (S.mode === 'finish') {
+    drawFinish();
+    drawJoin();
+  } else {
     S.view.draw(g, S.sim);
-    S.view.hud(g, S.sim, S.code);
+    S.view.hud(g, S.sim);
+    drawJoin();
     if (S.mode === 'intro') {
       for (const end = performance.now() + 7; performance.now() < end && !S.warm.next().done;);
       const m = MAPS.find((q) => q.id === S.party.map);
@@ -678,7 +729,7 @@ function draw() {
         R(g, '#000', 0, 0, W, H);
         g.restore();
       }
-      text(g, 'STAND ON A WEAPON AND PRESS FIGHT TO GRAB IT', 320, 318, '#ffe14a', 0.5);
+      text(g, 'GRAB A WEAPON WITH FIGHT - WHEN YOUR BLUE BAR IS FULL, HIT SPECIAL', 320, 318, '#ffe14a', 0.5);
       text(
         g,
         S.sim.team

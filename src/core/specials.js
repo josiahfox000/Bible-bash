@@ -1,0 +1,404 @@
+// The twelve specials: how the bar fills and what each move does. Pure logic; the drawing is in src/tv/specials.js.
+import { W } from './stages.js';
+export const FULL = 120, // damage dealt that fills the bar on its own
+  ALIVE = 3000; // steps alive (50 s) that fill it on their own
+// dur: how long the caster is busy (and can't be hurt)
+export const SPECIALS = {
+  peter: { name: 'ON THIS ROCK!', dur: 56 },
+  andrew: { name: 'FISHER OF MEN!', dur: 70 },
+  james: { name: 'SON OF THUNDER!', dur: 60 },
+  john: { name: 'EAGLE WINGS!', dur: 50 },
+  philip: { name: 'LOAVES AND FISHES!', dur: 84 },
+  bart: { name: 'FIG TREE!', dur: 54 },
+  matthew: { name: 'TAX DAY!', dur: 64 },
+  thomas: { name: 'I DOUBT IT!', dur: 42 },
+  less: { name: 'LESS IS MORE!', dur: 44 },
+  thad: { name: 'WHIRLWIND!', dur: 116 },
+  simon: { name: 'ZEAL!', dur: 400 }, // ends itself after two passes
+  judas: { name: 'BETRAYED WITH A KISS!', dur: 40 },
+};
+export function createSpecials(sim, { hit, emit, playing, hitProp, bopLion, land, PROPS }) {
+  const fx = (sim.fx = []); // everything a special has put into the world
+  const floorY = sim.floor[0].y,
+    L = () => sim.floor[0].x,
+    Rt = () => sim.floor.at(-1).x + sim.floor.at(-1).w;
+  const add = (k, by, o) => {
+    const e = { k, by, t: 0, hit: new Set(), ...o };
+    fx.push(e);
+    return e;
+  };
+  const enemy = (by, o) => o !== by && playing(o) && !(sim.team && !o.foe === !by.foe);
+  const nearest = (by, x, y, skip) => {
+    let best = null,
+      bd = 1e9;
+    for (const o of sim.f)
+      if (enemy(by, o) && !skip?.has(o)) {
+        const d = Math.hypot(o.x - x, o.y - y);
+        if (d < bd) {
+          bd = d;
+          best = o;
+        }
+      }
+    const b = sim.boss;
+    if (b && b.st !== 'dying' && b.st !== 'drop' && !skip?.has(b) && Math.hypot(b.x - x, b.y - 50 - y) < bd)
+      best = { x: b.x, y: b.y - 30, boss: b };
+    return best;
+  };
+  // Hurts everything in a box once per `once` set.
+  function area(e, x0, x1, y0, y1, o, once = e.hit) {
+    let n = 0;
+    const by = e.by,
+      from = o.srcX ?? by.x,
+      way = (x) => o.dir || Math.sign(x - from) || by.face;
+    for (const f of [...sim.f])
+      if (enemy(by, f) && !once.has(f) && x1 > f.x - 8 && x0 < f.x + 8 && y1 > f.y - 42 && y0 < f.y) {
+        once.add(f);
+        if (hit(f, { kind: 'special', heavy: false, ...o, dir: way(f.x), srcX: from, by, sp: true })) n++;
+      }
+    const b = sim.boss;
+    if (b && !once.has(b) && sim.onBoss(x0, x1, y0, y1)) {
+      once.add(b);
+      if (sim.hurtBoss(o.dmg * 1.3, by, way(b.x), (y0 + y1) / 2, true)) n++;
+    }
+    for (const l of sim.lions)
+      if (!once.has(l) && x1 > l.x - 18 && x0 < l.x + 18 && y1 > l.y - 28 && y0 < l.y) {
+        once.add(l);
+        bopLion(l, way(l.x));
+      }
+    for (const p of [...sim.props]) {
+      const q = PROPS[p.type];
+      if (p.type !== 'table' && !once.has(p) && x1 > p.x - q.r && x0 < p.x + q.r && y1 > p.y - q.h && y0 < p.y) {
+        once.add(p);
+        hitProp(p, way(p.x), 6, by);
+      }
+    }
+    return n;
+  }
+  const boom = (k, x, y, o = {}) => emit('spfx', { k, x, y, ...o });
+
+  // ---------- while the caster is busy. Returns true when the move sets its own speed.
+  const CAST = {
+    peter(f, t) {
+      if (t !== 20) return;
+      const o = nearest(f, f.x + f.face * 70, f.y);
+      const x = o && Math.abs(o.x - f.x) < 230 ? o.x : f.x + f.face * 70;
+      add('rock', f, { x: Math.max(20, Math.min(W - 20, x)), y: -50, vy: 2, tgt: o && !o.boss ? o : null });
+    },
+    andrew(f, t) {
+      if (t === 16) add('net', f, { x: f.x, y: f.y, d: f.face, r: 0, got: [] });
+    },
+    james(f, t) {
+      if (t === 14) add('storm', f, { x: f.x, n: 0, seen: new Map() });
+    },
+    john(f, t) {
+      if (t === 12) add('eagle', f, { x: f.face > 0 ? -70 : W + 70, y: f.y - 32, d: f.face, pass: 0 });
+    },
+    philip(f, t, inp) {
+      if (Math.abs(inp.x) > 0.3) f.face = Math.sign(inp.x);
+      if (t >= 12 && t < 76 && t % 4 === 0) {
+        const i = (t - 12) / 4;
+        add('food', f, {
+          x: f.x + f.face * 14,
+          y: f.y - 28,
+          vx: f.face * (6 + (i % 3)),
+          vy: -2.6 + ((i * 5) % 7) * 0.55,
+          i,
+        });
+        boom('toss', f.x + f.face * 14, f.y - 28);
+      }
+    },
+    bart(f, t) {
+      if (t !== 18) return;
+      const once = new Set();
+      for (let i = 1; i <= 5; i++)
+        for (const d of [-1, 1]) add('tree', f, { x: f.x + d * i * 42, y: f.y, wait: i * 5, i, hit: once });
+    },
+    matthew(f, t) {
+      if (t !== 24) return;
+      let got = 0;
+      boom('stamp', f.x, f.y);
+      for (const o of [...sim.f])
+        if (enemy(f, o)) {
+          const { x, y } = o;
+          if (
+            hit(o, { dmg: 13, kb: 2.2, dir: Math.sign(f.x - o.x) || 1, up: 1.2, by: f, srcX: o.x, kind: 'special', sp: true })
+          ) {
+            got++;
+            boom('tax', x, y - 24, { tx: f.x, ty: f.y - 30 });
+          }
+        }
+      const b = sim.boss;
+      if (b && sim.hurtBoss(38, f, Math.sign(b.x - f.x) || 1, b.y - 60, true)) {
+        got += 3;
+        boom('tax', b.x, b.y - 60, { tx: f.x, ty: f.y - 30 });
+      }
+      f.hp = Math.min(f.max, f.hp + Math.min(40, got * 8));
+    },
+    thomas(f, t) {
+      if (t === 14) add('doubt', f, { x: f.x, y: f.y - 24, a: 0, cd: new Map(), r: 0 });
+    },
+    less(f, t) {
+      if (t >= 14 && t < 38 && t % 4 === 2) {
+        const i = (t - 14) >> 2;
+        add('mini', f, { x: f.x, y: f.y - 14, d: i & 1 ? 1 : -1, vx: 0, vy: -4 - (i % 3), i, cool: 0, hits: 0 });
+        boom('mini', f.x, f.y - 20);
+      }
+    },
+    thad(f, t, inp) {
+      const go = t > 14 && t < 104;
+      f.vx += ((go ? inp.x * 4.4 : 0) - f.vx) * 0.12;
+      if (go) {
+        if (t === 15) boom('whirl', f.x, f.y);
+        for (const o of sim.f)
+          if (enemy(f, o) && o.inv <= 0 && Math.abs(o.x - f.x) < 95 && Math.abs(o.y - f.y) < 70)
+            o.vx += Math.sign(f.x - o.x) * 0.32; // everyone nearby is dragged in
+        if (t % 15 === 0) area({ by: f }, f.x - 30, f.x + 30, f.y - 70, f.y + 2, { dmg: 6, kb: 1.4, up: 1.6 }, new Set());
+      }
+      if (t === 104) {
+        boom('burst', f.x, f.y - 24);
+        area({ by: f }, f.x - 58, f.x + 58, f.y - 90, f.y + 6, { dmg: 16, kb: 7, up: 0.9, heavy: true }, new Set());
+      }
+      return true;
+    },
+    simon(f, t) {
+      if (t === 1) f.pass = 0;
+      if (t < 18) {
+        f.vx = 0;
+        return true;
+      }
+      if (t === 18) {
+        f.hitset = new Set();
+        boom('dash', f.x, f.y);
+      }
+      f.vx = f.face * 10;
+      area({ by: f }, f.x - 20, f.x + 20, f.y - 46, f.y + 2, { dmg: 14, kb: 5, up: 0.9, dir: f.face }, f.hitset);
+      if ((f.face > 0 && f.x > Rt() - 26) || (f.face < 0 && f.x < L() + 26)) {
+        if (++f.pass >= 2) {
+          f.dur = 0;
+          f.vx = 0;
+        } else {
+          boom('dash', f.x, f.y);
+          f.hitset = new Set();
+        }
+        f.face = -f.face;
+      }
+      return true;
+    },
+    judas(f, t) {
+      if (t === 20) add('kiss', f, { x: f.x + f.face * 14, y: f.y - 32, vx: f.face * 3, vy: 0, n: 0 });
+    },
+  };
+  sim.cast = (f, inp) => {
+    const own = CAST[f.id]?.(f, f.t, inp);
+    if (!own) f.vx *= 0.7;
+    // held in the air, and never carried off the edge by their own move
+    if (!f.ground) {
+      f.vy = -0.32;
+      f.jumps = 1;
+    }
+    if (own) {
+      const x = f.x + f.vx;
+      if (x < L() + 16) f.vx = Math.max(f.vx, L() + 16 - f.x > 12 ? 12 : L() + 16 - f.x);
+      if (x > Rt() - 16) f.vx = Math.min(f.vx, Rt() - 16 - f.x < -12 ? -12 : Rt() - 16 - f.x);
+    }
+  };
+  sim.startSpecial = (f) => {
+    const S = SPECIALS[f.id];
+    Object.assign(f, { sp: 0, act: 'special', wk: 'special', t: 0, dur: S.dur, wind: 0, bufA: 0, bufJ: 0, flip: 0 });
+    f.inv = Math.max(f.inv, S.dur + 12);
+    emit('cast', { pid: f.pid, id: f.id, x: f.x, y: f.y, face: f.face, name: S.name });
+    sim.freeze = Math.max(sim.freeze, 26);
+  };
+  sim.charge = (f, v) => {
+    if (f.foe || sim.over || f.sp >= 1) return;
+    f.sp = Math.min(1, f.sp + v);
+    if (f.sp >= 1) emit('charged', { pid: f.pid, id: f.id, x: f.x, y: f.y });
+  };
+
+  // ---------- things in flight. Return true when finished.
+  const STEP = {
+    rock(e) {
+      if (e.down) return ++e.down > 46;
+      if (e.tgt && playing(e.tgt) && e.y < 90) e.x += Math.max(-2.2, Math.min(2.2, e.tgt.x - e.x));
+      e.vy += 0.55;
+      e.y += e.vy;
+      area(e, e.x - 30, e.x + 30, e.y - 50, e.y, { dmg: 34, kb: 6.6, up: 0.8, heavy: true, srcX: e.x });
+      if (e.y >= floorY) {
+        e.y = floorY;
+        e.down = 1;
+        area(e, e.x - 78, e.x + 78, floorY - 26, floorY + 4, { dmg: 14, kb: 5, up: 1.3, srcX: e.x });
+        boom('rock', e.x, e.y);
+      }
+    },
+    net(e) {
+      const f = e.by,
+        hx = f.x + e.d * 12;
+      const hold = (o, x, y) => {
+        o.vx = o.vy = 0;
+        o.x += (x - o.x) * 0.5;
+        o.y += (y - o.y) * 0.5;
+        o.stun = Math.max(o.stun, 6);
+        o.dur = 0;
+        o.act = 'hurt';
+      };
+      e.got = e.got.filter(playing);
+      if (e.t <= 20) {
+        e.r = e.t * 9.5;
+        const x = hx + e.d * e.r;
+        for (const o of sim.f)
+          if (
+            enemy(f, o) &&
+            o.inv <= 0 &&
+            !o.chariot &&
+            !e.got.includes(o) &&
+            (o.x - f.x) * e.d > -10 &&
+            (x - o.x) * e.d > -14 &&
+            Math.abs(o.y - f.y) < 62
+          )
+            e.got.push(o);
+      } else e.r = Math.max(26, e.r - 8);
+      if (e.t === 21) boom(e.got.length ? 'caught' : 'miss', hx + e.d * e.r, f.y - 20);
+      e.got.forEach((o, i) =>
+        hold(o, hx + e.d * Math.min(e.r, Math.max(26, Math.abs(o.x - hx))) + (i % 3) * 4 * e.d, f.y - 4 - (i % 4) * 7),
+      );
+      if (e.t < 46) return false;
+      // reeled in: one big haul overhead
+      boom('haul', hx + e.d * 26, f.y - 20);
+      for (const o of e.got)
+        hit(o, { dmg: 28, kb: 6.6, up: 1, dir: e.d, by: f, srcX: f.x, kind: 'special', heavy: true, sp: true });
+      area(
+        e,
+        Math.min(hx, hx + e.d * 70),
+        Math.max(hx, hx + e.d * 70),
+        f.y - 60,
+        f.y,
+        { dmg: 22, kb: 5, dir: e.d },
+        new Set(e.got),
+      );
+      return true;
+    },
+    storm(e) {
+      // every bolt aims at whoever has been struck least; two each at most
+      if (e.n < 7 && e.t >= 16 && e.t % 9 === 0) {
+        const c = sim.f.filter((o) => enemy(e.by, o) && (e.seen.get(o) || 0) < 2);
+        c.sort((a, b) => (e.seen.get(a) || 0) - (e.seen.get(b) || 0) || Math.abs(a.x - e.x) - Math.abs(b.x - e.x));
+        const o = c[0],
+          b = sim.boss;
+        if (o) e.seen.set(o, (e.seen.get(o) || 0) + 1);
+        e.at = o ? o.x : b ? b.x : e.x + (e.n & 1 ? 1 : -1) * (30 + e.n * 26);
+        e.when = e.t;
+        boom('mark', e.at, floorY);
+        e.n++;
+      }
+      if (e.at !== undefined && e.t === e.when + 7) {
+        boom('bolt', e.at, floorY);
+        area(e, e.at - 15, e.at + 15, 0, floorY + 20, { dmg: 17, kb: 4.6, up: 1.2, srcX: e.at }, new Set());
+      }
+      return e.n >= 7 && e.t > e.when + 14;
+    },
+    eagle(e) {
+      e.x += e.d * 9;
+      area(e, e.x - 38, e.x + 38, e.y - 34, e.y + 30, { dmg: 18, kb: 5.6, up: 0.8, dir: e.d });
+      if ((e.d > 0 && e.x > W + 80) || (e.d < 0 && e.x < -80)) {
+        if (++e.pass > 1) return true;
+        e.d = -e.d;
+        e.y = Math.max(70, Math.min(floorY - 32, (nearest(e.by, W / 2, e.y)?.y ?? e.y) - 20)); // comes back for whoever is left
+        e.hit = new Set();
+        boom('screech', e.x, e.y);
+      }
+    },
+    food(e) {
+      e.x += e.vx;
+      e.vy += 0.13;
+      e.y += e.vy;
+      if (area(e, e.x - 7, e.x + 7, e.y - 6, e.y + 6, { dmg: 7, kb: 2.8, up: 0.7, dir: Math.sign(e.vx) })) {
+        boom('crumb', e.x, e.y);
+        return true;
+      }
+      return e.y > floorY + 60 || e.x < -20 || e.x > W + 20 || e.t > 90 || e.hit.size > 0;
+    },
+    tree(e) {
+      if (e.wait > 0) {
+        e.wait--;
+        e.t = 0;
+        return e.x < L() - 4 || e.x > Rt() + 4;
+      }
+      if (e.t === 1) boom('sprout', e.x, e.y);
+      if (e.t < 9) area(e, e.x - 20, e.x + 20, e.y - 76, e.y + 4, { dmg: 28, kb: 5.8, up: 1.5, heavy: true });
+      return e.t > 58;
+    },
+    doubt(e) {
+      const f = e.by;
+      if (!playing(f)) return true;
+      e.x = f.x;
+      e.y = f.y - 24;
+      e.a += 0.115;
+      e.r = Math.min(62, e.t * 2.2) + Math.max(0, e.t - 150) * 6;
+      for (let i = 0; i < 3; i++) {
+        const x = e.x + Math.cos(e.a + i * 2.094) * e.r,
+          y = e.y + Math.sin(e.a + i * 2.094) * e.r * 0.62;
+        const once = new Set();
+        for (const [o, t] of e.cd) if (e.t - t < 34) once.add(o);
+        const was = new Set(once);
+        area(e, x - 12, x + 12, y - 12, y + 12, { dmg: 13, kb: 4.8, up: 0.8, srcX: e.x }, once);
+        for (const o of once) if (!was.has(o)) e.cd.set(o, e.t);
+      }
+      return e.t > 184;
+    },
+    mini(e, surf) {
+      const o = nearest(e.by, e.x, e.y);
+      if (e.cool) e.cool--;
+      if (o && e.t % 6 === 0 && Math.abs(o.x - e.x) > 8) e.d = Math.sign(o.x - e.x);
+      const oy = e.y;
+      if (!e.cool) e.vx += (e.d * 3.3 - e.vx) * 0.2;
+      e.vy += 0.32;
+      e.x += e.vx;
+      e.y += e.vy;
+      const g = land(e, oy, surf, 4);
+      if (g) {
+        e.y = g.y;
+        e.vy = 0;
+        if (o && o.y < e.y - 24 && e.t % 20 === 0) e.vy = -6;
+      }
+      if (!e.cool && area(e, e.x - 9, e.x + 9, e.y - 22, e.y, { dmg: 8, kb: 3.5, up: 0.9, dir: e.d }, new Set())) {
+        e.cool = 26;
+        e.vx = -e.d * 3;
+        e.vy = -3;
+        if (++e.hits >= 3) e.t = 999;
+      }
+      if (e.t > 210 || e.y > 380) {
+        if (e.y < 360) boom('poof', e.x, e.y - 10);
+        return true;
+      }
+    },
+    kiss(e) {
+      const o = nearest(e.by, e.x, e.y, e.hit);
+      if (o) {
+        const a = Math.atan2(o.y - 24 - e.y, o.x - e.x);
+        e.vx += (Math.cos(a) * 5.4 - e.vx) * 0.16;
+        e.vy += (Math.sin(a) * 5.4 - e.vy) * 0.16;
+      }
+      e.x += e.vx;
+      e.y += e.vy;
+      if (
+        area(e, e.x - 11, e.x + 11, e.y - 9, e.y + 9, {
+          dmg: 25 - e.n * 4,
+          kb: 6,
+          up: 0.8,
+          heavy: true,
+          dir: Math.sign(e.vx) || 1,
+        })
+      ) {
+        boom('smooch', e.x, e.y);
+        if (++e.n >= 3) return true;
+      }
+      return e.t > 190 || !o;
+    },
+  };
+  return (surf) => {
+    for (const e of [...fx]) {
+      e.t++;
+      if (STEP[e.k](e, surf)) fx.splice(fx.indexOf(e), 1);
+    }
+  };
+}

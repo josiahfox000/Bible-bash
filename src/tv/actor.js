@@ -54,6 +54,7 @@ export function drawFighter(g, f, clock, o = {}) {
   const hp = (f.hp / (f.max || 100)) * 100,
     low = hp <= 45 && f.st === 'play' && !f.foe;
   const [k, p] = frameFor({
+    id: f.id,
     act: f.act,
     t: f.t,
     clock: clock + f.x * 0,
@@ -73,12 +74,13 @@ export function drawFighter(g, f, clock, o = {}) {
     glow(g, s, o.outline, x, by, face, 1);
     put(g, s.solid('#05030a'), x, by, face);
     if (f.chariot) drawCart(g, x, y, face, clock);
-    else drawArms(g, f, s, x, y, face, o.outline);
+    else if (f.act !== 'special') drawArms(g, f, s, x, y, face, o.outline);
     return;
   }
   if (f.inv > 0 && f.st === 'play' && !o.still && (clock >> 2) & 1 && clock > 60) {
     glow(g, s, '#fff6b0', x, by, face);
   }
+  if (f.sp >= 1 && f.st === 'play' && !f.chariot) glow(g, s, (clock >> 2) & 1 ? '#fff' : '#5ff0ff', x, by, face, 2);
   if (f.chariot) {
     const ph = (clock >> 1) & 7;
     put(g, beast('horse', ph).c, x + face * 34, y, face);
@@ -101,7 +103,7 @@ export function drawFighter(g, f, clock, o = {}) {
     drawCart(g, x, y, face, clock);
     return;
   }
-  if (f.st !== 'play') return;
+  if (f.st !== 'play' || f.act === 'special') return;
   drawArms(g, f, s, x, y, face);
 }
 // a sprite as one flat color, for the dark

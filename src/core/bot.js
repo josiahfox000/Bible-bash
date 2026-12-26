@@ -50,7 +50,7 @@ function scorching(sim, me, dir) {
 }
 // opt is for Philistines: foe, lag (steps between thoughts), aggro (chance to swing), speed
 export function createBot(pid, R = Math.random, { foe = false, lag = 0, aggro = 0.75, speed = 1 } = {}) {
-  const s = { x: 0, d: 0, j: 0, a: 0 };
+  const s = { x: 0, d: 0, j: 0, a: 0, s: 0 };
   let think = 0,
     dizzy = 0, // how long left has been right
     heed = true,
@@ -142,6 +142,7 @@ export function createBot(pid, R = Math.random, { foe = false, lag = 0, aggro = 
       dy = tgt.y - me.y,
       rng = (tgt.item ? 8 : me.weapon?.type === 'bow' ? 150 : me.weapon ? 34 : 18) + (tgt.big ? 18 : 0);
     s.x = Math.abs(dx) > rng ? Math.sign(dx) : Math.sign(dx) * (Math.sign(dx) !== me.face ? 1 : 0);
+    if (!foe && me.sp >= 1 && !tgt.item && Math.abs(dx) < 150 && Math.abs(dy) < 70 && R() < 0.3) s.s++;
     s.d = dy > 30 && R() < 0.5 ? 1 : 0;
     if (dy < -30 && R() < 0.5) s.j++;
     if (Math.abs(dx) <= rng + 6 && Math.abs(dy) < 34 && R() < aggro) s.a++;

@@ -20,3 +20,8 @@ Host: move the mouse for the buttons. **Space** starts early, **+ / -** adds or 
 - `src/core` is the rules (no drawing), `src/tv` is the screen, `src/phone` is the controller, `src/net` is the connection. Weapon numbers are at the top of `src/core/sim.js`; map layouts are in `src/core/stages.js`; the waves and Goliath are in `src/core/waves.js`.
 - All art is drawn by code (`src/tv/rig.js`, `stageart.js`). Audio is pre-rendered by `tools/make_*.py`; the announcer uses the Kokoro voice model (Apache 2.0).
 - Shares Deep Spot's Firebase project and its published rules (`database.rules.json` is a copy). Rooms are prefixed `BB-`. Controls go over a direct phone-to-TV link when possible, and through Firebase when not.
+
+## Joining late and specials
+The QR code and room code stay on the TV the whole time. Anyone who joins mid-match picks a disciple and is in the next round.
+
+Every disciple has a special. The blue bar fills by staying alive and by doing damage (dying halves it). When it is full, a SPECIAL button shows up on that phone. The rules are in `src/core/specials.js`, the drawing in `src/tv/specials.js`.

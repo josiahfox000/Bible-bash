@@ -1,5 +1,6 @@
 // Every pose and animation. Each entry: frames(t in frames) -> [cacheKey, pose].
 import { pose, keys, lerpPose } from './rig.js';
+import { specialFrame } from './specials.js';
 const P = pose;
 const IDLE = [P({}), P({ y: 0.6, lean: 10, bs: 24, fs: 52, bh: -23, fh: 29, bk: 17, fk: 27 })];
 const TIRED = [
@@ -107,6 +108,8 @@ export function frameFor(f) {
       return seq('sl', SLAM, [f.wind]);
     case 'blow':
       return seq('bl', BLOW, [f.wind]);
+    case 'special':
+      return specialFrame(f.id, t);
     case 'ride':
       return ['ride', RIDE];
     case 'hurt':

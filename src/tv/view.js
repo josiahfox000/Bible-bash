@@ -6,6 +6,7 @@ import { drawFront } from './stageart2.js';
 import { drawItem, prop, CHUNK, arrow, RARE, ark, weapon, wheel, GRIP } from './items.js';
 import { WEAPONS, PROPS, HP, DESCEND } from '../core/sim.js';
 import { byId } from '../core/roster.js';
+import { drawSpecials, drawSplash, drawTax, specialFrames, specialSprites, SPLASH } from './specials.js';
 import { beast, sprite, OX, OY } from './rig.js';
 import { fightFrames } from './anims.js';
 import { sfx, say, hushAngels } from './audio.js';
@@ -52,6 +53,8 @@ export function* prewarm(sim) {
       for (const act of ['idle', 'run', 'swing', 'slam', 'jump', 'fall', 'hurt', 'die'])
         for (let t = 0; t < 90; t += 2) yield sprite('goliath', ...bossFrame({ st, act, t, wind: 38 }, t));
   }
+  for (const f of sim.f) for (const [k, p] of specialFrames(f.id)) yield sprite(f.id, k, p);
+  yield* specialSprites();
   const turn = function* (src, key, px, py) {
     for (let i = 0; i < 32; i++) yield rot(NOWHERE, src, key, px, py, 0, 0, (i * Math.PI) / 16);
   };
@@ -101,8 +104,114 @@ export function createView({ quiet = false } = {}) {
   };
   const FIRE = ['#fff6b0', '#ffd23f', '#ff8a1e', '#ff4a18'],
     RED = ['#ffb0a0', '#ff5a40', '#d02a22'];
+  const DUST = ['#d8c8a8', '#8a6a4a', '#fff'];
+  const STEPS = {
+    rock(e) {
+      snd('slab', 1);
+      shake = 16;
+      burst(e.x, e.y - 4, 44, [...DUST, '#6f6680', '#9a90aa'], 6, { up: 3, s: 3 });
+      fx.push({ k: 'ring', x: e.x, y: e.y, t: 0, r: 110, col: '#fff', flat: 1 });
+    },
+    caught() {
+      snd('water', 0.6);
+    },
+    miss() {
+      snd('djump', 0.5);
+    },
+    haul(e) {
+      snd('swingbig', 1);
+      burst(e.x, e.y, 24, ['#bfeaff', '#fff', '#3f8fe8'], 5, { up: 2 });
+      shake = 9;
+    },
+    mark(e) {
+      fx.push({ k: 'ring', x: e.x, y: e.y, t: 0, r: 26, col: '#fff', flat: 1 });
+    },
+    bolt(e) {
+      snd('thunder', 0.7);
+      snd('heavy', 0.5);
+      fx.push({ k: 'zap', x: e.x, y: e.y, t: 0 });
+      burst(e.x, e.y - 4, 16, ['#fff', '#8fb8ff', '#ffe14a'], 5, { up: 2 });
+      shake = Math.max(shake, 8);
+    },
+    screech() {
+      snd('eagle', 0.8);
+    },
+    toss() {
+      snd('swing', 0.5);
+    },
+    crumb(e) {
+      burst(e.x, e.y, 7, ['#ffe0a0', '#e6a552', '#9fe0f0'], 2.5);
+    },
+    sprout(e) {
+      snd('wood', 0.8);
+      burst(e.x, e.y - 2, 14, ['#3fa03c', '#96e06a', ...DUST], 4, { up: 2 });
+      shake = Math.max(shake, 5);
+    },
+    stamp(e) {
+      snd('slab', 0.8);
+      snd('tables', 0.7);
+      pop('PAY UP!', e.x, e.y - 62, '#ffcf45', 60);
+      shake = 9;
+    },
+    tax(e) {
+      snd('coin', 0.8);
+      fx.push({ k: 'tax', x: e.x, y: e.y, tx: e.tx, ty: e.ty, t: 0 });
+      pop('TAXED', e.x, e.y - 26, '#ff5a5a', 55);
+    },
+    mini(e) {
+      snd('jump', 0.7);
+      burst(e.x, e.y, 5, ['#fff', '#ff8f6b'], 2);
+    },
+    whirl() {
+      snd('whirl', 1);
+    },
+    burst(e) {
+      snd('swingbig', 1);
+      snd('heavy', 1);
+      fx.push({ k: 'ring', x: e.x, y: e.y, t: 0, r: 90, col: '#fff' });
+      burst(e.x, e.y, 40, [...DUST, '#b8c8d8'], 7);
+      shake = 13;
+    },
+    dash(e) {
+      snd('fire', 0.9);
+      snd('swingbig', 0.7);
+      burst(e.x, e.y - 20, 24, FIRE, 5);
+    },
+    smooch(e) {
+      snd('smooch', 1);
+      fx.push({ k: 'ring', x: e.x, y: e.y, t: 0, r: 34, col: '#ff7aa8' });
+      burst(e.x, e.y, 18, ['#ff4f8a', '#ffd0e0', '#d8e0ee'], 4);
+      pop('MWAH!', e.x, e.y - 26, '#ff7aa8', 45);
+    },
+    poof(e) {
+      snd('poof', 0.5);
+      fx.push({ k: 'puff', x: e.x, y: e.y, t: 0 });
+    },
+  };
+  const special = (e) => STEPS[e.k](e);
   function on(e, sim) {
     switch (e.t) {
+      case 'cast':
+        fx = fx.filter((f) => f.k !== 'super');
+        fx.push({ k: 'super', t: 0, id: e.id, face: e.face, name: e.name });
+        snd('legend', 0.8);
+        voice('sp_' + e.id);
+        fx.push({ k: 'ring', x: e.x, y: e.y - 24, t: 0, r: 70, col: byId[e.id].color });
+        break;
+      case 'charged':
+        snd('charged', 0.7);
+        pop('SPECIAL READY!', e.x, e.y - 72, '#5ff0ff', 70);
+        break;
+      case 'special':
+        snd(Math.random() < 0.5 ? 'punch1' : 'punch2', 0.8);
+        if (e.heavy) snd('heavy', 1);
+        fx.push({ k: 'star', x: e.x, y: e.y, t: 0, r: 12 + e.k });
+        burst(e.x, e.y, 10 + e.k, ['#fff', '#5ff0ff', '#ffe14a', '#ff8a1e'], 3 + e.k * 0.35);
+        shake = Math.max(shake, e.k * 0.5);
+        break;
+      case 'spfx':
+        special(e);
+        break;
       case 'punch':
       case 'thudhit':
       case 'hit':
@@ -480,7 +589,21 @@ export function createView({ quiet = false } = {}) {
       }
     }
     fx = fx.filter(
-      (f) => f.t < { star: 9, ring: 14, puff: 16, column: 34, smite: 60, soul: 80, heaven: DESCEND + 40, dove: 150 }[f.k],
+      (f) =>
+        f.t <
+        {
+          star: 9,
+          ring: 14,
+          puff: 16,
+          column: 34,
+          smite: 60,
+          soul: 80,
+          super: SPLASH,
+          zap: 14,
+          tax: 42,
+          heaven: DESCEND + 40,
+          dove: 150,
+        }[f.k],
     );
     if (singing && !sim.f.some((f) => f.st === 'descend')) {
       singing = false;
@@ -718,6 +841,7 @@ export function createView({ quiet = false } = {}) {
       circle(g, '#ffcf45', r.x, r.y, r.r * 0.45, 1);
       g.restore();
     }
+    drawSpecials(g, sim, c);
     drawFront(g, sim, c);
     for (const p of ps) {
       g.globalAlpha = Math.min(1, (p.life / p.max) * 2);
@@ -733,7 +857,14 @@ export function createView({ quiet = false } = {}) {
           line(g, i & 1 ? '#ffe14a' : '#fff', e.x, e.y, e.x + Math.cos(a) * l, e.y + Math.sin(a) * l, e.t < 4 ? 2 : 1);
         }
         if (e.t < 5) disc(g, '#fff', e.x, e.y, r * 0.5);
-      } else if (e.k === 'ring') {
+      } else if (e.k === 'zap') {
+        if (e.t < 11) for (let i = 0; i < 2; i++) bolt(g, e.x + i * 5, 34, e.y, (e.t >> 1) + i * 7 + (e.x | 0), 4);
+        g.save();
+        g.globalAlpha = Math.max(0, 0.28 - e.t / 40);
+        R(g, '#fff', 0, 0, W, H);
+        g.restore();
+      } else if (e.k === 'tax') drawTax(g, e);
+      else if (e.k === 'ring') {
         const r = (e.r * e.t) / 14;
         if (e.flat) {
           for (let i = 0; i < 20; i++) R(g, e.col, e.x + Math.cos(i * 0.314) * r, e.y + Math.sin(i * 0.314) * r * 0.3, 2, 1);
@@ -812,7 +943,8 @@ export function createView({ quiet = false } = {}) {
         if (to - y > 6) R(g, col, f.x, y + 12, 1, to - y);
         text(g, sim.mixed ? [...f.name].reverse().join('') : f.name, x, y, col, 0.5);
         if (f.st === 'play') {
-          R(g, '#12080f', x - 11, y + 8, 22, 4);
+          R(g, '#12080f', x - 11, y + 8, 22, 6);
+          R(g, f.sp >= 1 && (sim.clock >> 2) & 1 ? '#fff' : '#5ff0ff', x - 10, y + 12, 20 * f.sp, 1);
           R(g, f.hp > 50 ? '#5dff5a' : f.hp > 25 ? '#ffd23f' : '#ff3a2a', x - 10, y + 9, (20 * f.hp) / f.max, 2);
         }
         if (f.y < -4) for (let i = 0; i < 4; i++) R(g, col, x - i, y - 5 + i - b, i * 2 + 1, 1); // above the screen
@@ -826,29 +958,31 @@ export function createView({ quiet = false } = {}) {
     g.restore();
     if (sim.mixed && !o.zoom && (!banner || banner.life < 8))
       big(g, `LEFT IS RIGHT ${Math.ceil((460 - sim.hz.t) / 60)}`, 320, 36, 1, ['#fff', '#e8d0ff', '#c08bff']);
-    if (banner && !o.zoom) {
+    const sup = !o.zoom && fx.find((e) => e.k === 'super');
+    if (sup) drawSplash(g, sup);
+    if (banner && !o.zoom && !sup) {
       const a = banner.max - banner.life,
         y = 92,
         x = a < 8 ? 320 + (8 - a) * 60 : banner.life < 8 ? 320 - (8 - banner.life) * 60 : 320;
       if (a > 20 || (a >> 1) & 1 || a < 8) big(g, banner.s, x, y, 3, banner.cols);
     }
   }
-  function hud(g, sim, code) {
+  function hud(g, sim) {
     const team = sim.f.filter((f) => !f.foe),
       n = team.length,
       cw = Math.min(106, Math.floor(636 / n));
     const x0 = Math.floor((W - cw * n) / 2);
     g.save();
     g.globalAlpha = 0.62;
-    R(g, '#0a0410', 0, 0, W, 27);
+    R(g, '#0a0410', 0, 0, W, 31);
     g.restore();
-    R(g, '#7a1410', 0, 25, W, 4);
-    R(g, '#ff5a30', 0, 26, W, 1);
-    R(g, '#ffcf45', 0, 24, W, 1);
-    R(g, '#ffcf45', 0, 29, W, 1);
+    R(g, '#7a1410', 0, 29, W, 4);
+    R(g, '#ff5a30', 0, 30, W, 1);
+    R(g, '#ffcf45', 0, 28, W, 1);
+    R(g, '#ffcf45', 0, 33, W, 1);
     for (const x of [0, W - 6]) {
-      R(g, '#ffcf45', x, 23, 6, 8);
-      R(g, '#fff2a0', x + 1, 24, 2, 5);
+      R(g, '#ffcf45', x, 27, 6, 8);
+      R(g, '#fff2a0', x + 1, 28, 2, 5);
     }
     team.forEach((f, i) => {
       const x = x0 + i * cw,
@@ -863,7 +997,7 @@ export function createView({ quiet = false } = {}) {
         bw = cw - (n < 9 ? 24 : 4);
       g.save();
       g.beginPath();
-      g.rect(x, 0, cw - 1, 24);
+      g.rect(x, 0, cw - 1, 28);
       g.clip();
       text(g, f.name, bx, 3, out ? '#8a8494' : col);
       g.restore();
@@ -875,10 +1009,16 @@ export function createView({ quiet = false } = {}) {
       R(g, hp > 50 ? '#ffd23f' : hp > 25 ? '#ff8a1e' : '#ff3a2a', bx, 12, (bw * hp) / HP, 4);
       R(g, '#fff6b0', bx, 12, (bw * hp) / HP, 1);
       for (let k = 0; k < 3; k++) {
-        R(g, '#12080f', bx + k * 7, 18, 6, 5);
-        R(g, k < f.stocks ? col : '#3a3040', bx + k * 7 + 1, 19, 4, 3);
+        R(g, '#12080f', bx + k * 7, 22, 6, 5);
+        R(g, k < f.stocks ? col : '#3a3040', bx + k * 7 + 1, 23, 4, 3);
       }
-      if (f.kos && bw > 38) text(g, 'KO' + f.kos, bx + bw, 17, '#ffe14a', 1);
+      // the special bar
+      const full = f.sp >= 1;
+      R(g, '#12080f', bx - 1, 17, bw + 2, 4);
+      R(g, '#0c3a4a', bx, 17, bw, 3);
+      R(g, full && (sim.clock >> 3) & 1 ? '#fff' : '#2fc8e8', bx, 17, bw * f.sp, 3);
+      R(g, '#b8faff', bx, 17, bw * f.sp, 1);
+      if (f.kos && bw > 38) text(g, 'KO' + f.kos, bx + bw, 21, '#ffe14a', 1);
       if (out) {
         g.globalAlpha = 1;
         line(g, '#d02a22', bx, 4, bx + bw, 20, 2);
@@ -916,9 +1056,6 @@ export function createView({ quiet = false } = {}) {
         '#ffe14a',
         0.5,
       );
-    }
-    if (code) {
-      text(g, 'JOIN ' + code, W - 6, H - 11, '#ffab52', 1);
     }
   }
   return {
