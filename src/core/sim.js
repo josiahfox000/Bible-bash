@@ -1,5 +1,6 @@
 // Bible Bash rules. Pure logic, 60 steps a second, no drawing. The TV runs it; tests run it headless.
 import { STAGES, W, H } from './stages.js';
+import { createWaves } from './waves.js';
 import { HAZARDS, STRIKES, moreHazards } from './hazards.js';
 export const HP = 100,
   STOCKS = 3,
@@ -48,12 +49,14 @@ export function rng(seed) {
   };
 }
 
-export function createSim({ map, players, seed = Date.now(), items = true, hazards = true }) {
+export function createSim({ map, players, seed = Date.now(), items = true, hazards = true, team = false }) {
   const R = rng(seed),
     S = STAGES[map];
   const rand = (a, b) => a + R() * (b - a);
   const sim = {
     map,
+    team, // everyone against the Philistines
+    won: false,
     clock: 0,
     freeze: 0,
     over: false,
@@ -80,47 +83,49 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   sim.plats = S.plats.map((p) => ({ ...p }));
   const emit = (t, o = {}) => sim.ev.push({ t, ...o });
   const n = players.length;
+  const fighter = (p, x, y, face) => ({
+    pid: p.pid,
+    id: p.id,
+    name: p.name,
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    face,
+    hp: HP,
+    max: HP,
+    stocks: STOCKS,
+    st: 'play',
+    act: 'idle',
+    t: 0,
+    dur: 0,
+    stun: 0,
+    inv: 60,
+    jumps: 0,
+    ground: true,
+    weapon: null,
+    shield: 0,
+    chariot: 0,
+    side: 0,
+    wait: 0,
+    kos: 0,
+    last: null,
+    lj: null,
+    la: null,
+    bufA: 0,
+    bufJ: 0,
+    flip: 0,
+    drop: 0,
+    coy: 0,
+    moving: false,
+    hitset: null,
+    cd: {},
+    flash: 0,
+    dealt: 0,
+  });
   players.forEach((p, i) => {
     const x = n === 1 ? 320 : 110 + (420 * i) / (n - 1);
-    sim.f.push({
-      pid: p.pid,
-      id: p.id,
-      name: p.name,
-      x,
-      y: S.floor[0].y,
-      vx: 0,
-      vy: 0,
-      face: x < 320 ? 1 : -1,
-      hp: HP,
-      stocks: STOCKS,
-      st: 'play',
-      act: 'idle',
-      t: 0,
-      dur: 0,
-      stun: 0,
-      inv: 60,
-      jumps: 0,
-      ground: true,
-      weapon: null,
-      shield: 0,
-      chariot: 0,
-      side: 0,
-      wait: 0,
-      kos: 0,
-      last: null,
-      lj: null,
-      la: null,
-      bufA: 0,
-      bufJ: 0,
-      flip: 0,
-      drop: 0,
-      coy: 0,
-      moving: false,
-      hitset: null,
-      cd: {},
-      flash: 0,
-      dealt: 0,
-    });
+    sim.f.push(fighter(p, x, S.floor[0].y, x < 320 ? 1 : -1));
   });
   const addProp = (type, x, y, vy = 0) => {
     const p = {
@@ -149,13 +154,14 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   let arks = [rand(1080, 2100)]; // early enough that short matches still get one
   if (R() < 0.5) arks.push(arks[0] + rand(1200, 2400));
   sim.hz.next = rand(780, 1200);
+  if (team) arks = []; // touching it would only hurt your own side
   if (!items) {
     nextItem = Infinity;
     arks = [];
   }
   if (!hazards) sim.hz.next = Infinity;
 
-  const alive = () => sim.f.filter((f) => f.st !== 'out');
+  const alive = () => sim.f.filter((f) => f.st !== 'out' && !f.foe);
   sim.alive = alive;
   const playing = (f) => f.st === 'play';
   const firm = (q) => !q.gone && !(sim.hz.kind === 'quake' && sim.hz.segs.includes(q)); // floor that is here to stay
@@ -204,6 +210,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       pid: f.pid,
       by: k && k !== f ? k.pid : null,
       stocks: f.stocks,
+      foe: f.foe,
     });
     if (how === 'hp') {
       f.vx *= 0.5;
@@ -213,22 +220,30 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (f.stocks <= 0) {
       f.st = how === 'hp' || how === 'ark' ? 'dying' : 'out';
       checkEnd();
-      if (!sim.over && alive().filter((q) => q.st !== 'dying').length === 2) emit('final');
+      if (!sim.over && !team && alive().filter((q) => q.st !== 'dying').length === 2) emit('final');
     }
   }
+  function end(winner, won = false) {
+    sim.over = true;
+    sim.winner = winner;
+    sim.won = won;
+    windDown();
+    emit('finish', { pid: winner?.pid });
+  }
   function checkEnd() {
-    const a = sim.f.filter((q) => q.st !== 'out' && q.st !== 'dying');
-    if (a.length <= 1 && !sim.over) {
-      sim.over = true;
-      sim.winner = a[0] || null;
-      windDown();
-      emit('finish', { pid: a[0]?.pid });
+    if (team) {
+      if (!sim.over && sim.boss?.st !== 'dying' && !alive().some((q) => q.st !== 'dying')) end(null);
+      return;
     }
+    const a = sim.f.filter((q) => q.st !== 'out' && q.st !== 'dying');
+    if (a.length <= 1 && !sim.over) end(a[0] || null);
   }
 
   // One place for all damage. src = where it came from, so the shield knows front from back.
-  function hit(f, { dmg, kb, dir, up = 0.62, by = null, srcX, kind = 'hit', heavy = false }) {
+  function hit(f, { dmg, kb, dir, up = 0.62, by = null, srcX, kind = 'hit', heavy = false, max = 11 }) {
     if (!playing(f) || f.inv > 0 || sim.over) return false;
+    if (team && by && by !== f && !by.foe === !f.foe) return false; // no friendly fire
+    if (by?.foe) dmg *= by.pow;
     const sx = srcX ?? f.x - dir;
     if (f.shield > 0 && Math.sign(sx - f.x || -dir) === f.face) {
       f.shield--;
@@ -244,7 +259,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       f.last = { pid: by.pid, at: sim.clock };
       by.dealt += d;
     }
-    const k = Math.min(11, kb * (0.6 + 1.4 * (1 - f.hp / HP)));
+    const k = Math.min(max, kb * (0.6 + 1.4 * (1 - f.hp / f.max)));
     if (!f.chariot) {
       f.vx = dir * k * 0.95;
       f.vy = -(k * up + 0.9);
@@ -311,6 +326,10 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
         sim.shots.splice(sim.shots.indexOf(s), 1);
         emit('block', { x: s.x, y: s.y });
       }
+    if (sim.boss && !f.foe && !f.hitset.has(sim.boss) && sim.onBoss(x0, x1, y0, y1)) {
+      f.hitset.add(sim.boss);
+      if (sim.hurtBoss(w.dmg, f, f.face, f.y - 30) && jaw) sim.freeze = 4;
+    }
     for (const L of sim.lions)
       if (!f.hitset.has(L) && x1 > L.x - 18 && x0 < L.x + 18 && y1 > L.y - 28 && y0 < L.y) {
         f.hitset.add(L);
@@ -364,7 +383,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   }
   function attack(f) {
     let best = null;
-    for (const it of sim.items)
+    for (const it of f.foe ? [] : sim.items)
       if (
         it.y > 0 &&
         Math.abs(it.x - f.x) < 18 &&
@@ -478,7 +497,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
         }
         f.y = 60;
         f.vx = f.vy = 0;
-        f.hp = HP;
+        f.hp = f.max;
         f.last = null;
         f.face = f.x < 320 ? 1 : -1;
         emit('heaven', { x: f.x });
@@ -515,6 +534,10 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
           if (hit(o, { dmg: 22, kb: 6.2, dir: f.face, by: f, srcX: f.x, kind: 'burn', heavy: true }))
             f.cd[o.pid] = sim.clock + 32;
         }
+      if (sim.onBoss?.(f.x - 24, f.x + 24, f.y - 30, f.y) && !(f.cd.boss > sim.clock)) {
+        sim.hurtBoss(22, f, f.face, f.y - 20);
+        f.cd.boss = sim.clock + 32;
+      }
       for (const p of [...sim.props])
         if (Math.abs(p.x - f.x) < 26 && Math.abs(p.y - f.y) < 26 && !p.fly) {
           const k = 'p' + p.id;
@@ -664,6 +687,11 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
               }
             }
         if (!sim.props.includes(p)) continue;
+        if (sp > 2.5 && p.by && sim.onBoss?.(p.x - q.r, p.x + q.r, p.y - q.h, p.y) && !p.hits?.has(sim.boss)) {
+          (p.hits ||= new Set()).add(sim.boss);
+          sim.hurtBoss(8, p.by, Math.sign(p.vx) || 1, p.y - 8);
+          p.vx *= -0.3;
+        }
       }
       const g = p.type === 'table' && p.fly ? null : land(p, oy, surf, 3, false, p);
       if (g) {
@@ -765,6 +793,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
         if (!gone && o !== s.by && playing(o) && o.x > x0 && o.x < x1 && s.y > o.y - 43 && s.y < o.y) {
           if (hit(o, { dmg: 8, kb: 3.2, dir: d, by: s.by, kind: 'slash' })) gone = true;
         }
+      if (!gone && !s.by?.foe && sim.onBoss?.(x0, x1, s.y - 1, s.y + 1)) gone = sim.hurtBoss(8, s.by, d, s.y);
       for (const L of sim.lions)
         if (!gone && L.x > x0 - 8 && L.x < x1 + 8 && s.y > L.y - 28 && s.y < L.y) {
           bopLion(L, d);
@@ -791,6 +820,10 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
           w.hit.add(p);
           hitProp(p, w.d, 6, w.by);
         }
+      if (sim.onBoss?.(w.x - 14, w.x + 14, w.y - 50, w.y) && !w.hit.has(sim.boss)) {
+        w.hit.add(sim.boss);
+        sim.hurtBoss(24, w.by, w.d, w.y - 30);
+      }
       if (w.t > 30) sim.waves.splice(sim.waves.indexOf(w), 1);
     }
     for (const r of [...sim.rings]) {
@@ -809,6 +842,10 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
           r.hit.add(p);
           hitProp(p, Math.sign(p.x - r.ox) || r.d, 5, r.by);
         }
+      if (sim.onBoss?.(r.x - r.r, r.x + r.r, r.y - r.r, r.y + r.r) && !r.hit.has(sim.boss)) {
+        r.hit.add(sim.boss);
+        sim.hurtBoss(20, r.by, r.d, r.y);
+      }
       if (r.r > 104) sim.rings.splice(sim.rings.indexOf(r), 1);
     }
   }
@@ -843,6 +880,8 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     sim.dark = sim.rumble = 0;
     sim.jesus = null;
     sim.beasts.length = sim.lions.length = 0;
+    sim.boss = null;
+    if (sim.shocks) sim.shocks.length = 0;
     sim.sea = sim.water = 0;
     sim.mixed = false;
   };
@@ -947,6 +986,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   }
 
   const more = moreHazards(sim, { hit, emit, R, playing, done });
+  const stepWaves = team && createWaves(sim, { hit, emit, R, playing, fighter, hitProp, breakProp, end });
   const NONE = { x: 0, d: 0, j: 0, a: 0 };
   sim.step = (inputs) => {
     if (sim.freeze > 0) {
@@ -955,9 +995,10 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     }
     sim.clock++;
     stepHazard();
+    if (team) stepWaves();
     const surf = surfaces(); // after the hazard, so a slab that just came back can be stood on
     for (const f of sim.f) {
-      const inp = inputs[f.pid] || (f.lj === null ? NONE : { x: 0, d: 0, j: f.lj, a: f.la });
+      const inp = inputs[f.pid] || f.brain?.(sim) || (f.lj === null ? NONE : { x: 0, d: 0, j: f.lj, a: f.la });
       stepFighter(f, sim.mixed ? { ...inp, x: -inp.x } : inp, surf);
     }
     stepProps(surf);

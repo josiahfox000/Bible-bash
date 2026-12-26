@@ -20,7 +20,19 @@ export const cleanName = (s) =>
 export function createParty(random = Math.random) {
   const P = new Map();
   // cpus = how many computer players the room asked for. They sit in `players` too, always ready, never waited for.
-  const p = { phase: 'lobby', players: P, cpus: 0, startAt: 0, autoAt: 0, voteEnds: 0, closeAt: 0, map: null, match: [], ev: [] };
+  const p = {
+    phase: 'lobby',
+    players: P,
+    mode: 'brawl',
+    cpus: 0,
+    startAt: 0,
+    autoAt: 0,
+    voteEnds: 0,
+    closeAt: 0,
+    map: null,
+    match: [],
+    ev: [],
+  };
   const emit = (t, o = {}) => p.ev.push({ t, ...o });
   const all = () => [...P.values()];
   const people = () => all().filter((q) => !q.cpu);
@@ -31,7 +43,13 @@ export function createParty(random = Math.random) {
   const seated = (q) => q.on && q.pick && q.ready;
   p.seated = () => all().filter(seated);
   const ready = () => people().filter(seated);
-  const enough = () => ready().length > 0 && p.seated().length >= MIN;
+  p.need = () => (p.mode === 'team' ? 1 : MIN); // Philistines make it a fight even on your own
+  const enough = () => ready().length > 0 && p.seated().length >= p.need();
+  p.setMode = (m) => {
+    if (m === p.mode || !['brawl', 'team'].includes(m)) return;
+    p.mode = m;
+    emit('mode', { m });
+  };
   p.robots = robots;
   // Make the CPUs match what was asked for: people come first, for seats and for disciples.
   const fill = () => {
@@ -88,6 +106,7 @@ export function createParty(random = Math.random) {
     if (!q) return;
     q.act = now;
     if (inMatch(pid)) return;
+    if (m.t === 'mode') return p.setMode(m.m);
     if (m.t === 'cpus') return p.addCpus(m.d > 0 ? 1 : -1);
     if (m.t === 'pick' && !q.ready && IDS.includes(m.id) && !taken(m.id, q)) {
       if (q.pick !== m.id) {
@@ -214,7 +233,7 @@ export function createParty(random = Math.random) {
       if ((p.startAt && now >= p.startAt) || (p.autoAt && now >= p.autoAt)) p.goVote();
     } else if (p.phase === 'vote') {
       const near = people().filter((q) => q.on || now - q.off < DROP_MS).length;
-      if (!near || near + robots().length < MIN) return p.goLobby();
+      if (!near || near + robots().length < p.need()) return p.goLobby();
       const awake = L.filter((q) => q.ready || now - q.act < IDLE_MS);
       const done = enough() && S.length === awake.length && S.every((q) => q.vote);
       if (done && !p.closeAt) p.closeAt = now + 1600;
@@ -234,6 +253,7 @@ export function createParty(random = Math.random) {
   p.snapshot = () => ({
     g: 'bb',
     phase: p.phase,
+    mode: p.mode,
     starting: !!p.startAt,
     map: p.map,
     players: all().map((q) => ({

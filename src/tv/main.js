@@ -84,6 +84,7 @@ async function openRoom(fresh) {
     try {
       S.party.restore(JSON.parse(sessionStorage.getItem('bb-who')) || [], Date.now());
       S.party.setCpus(Number(sessionStorage.getItem('bb-cpus')) || 0);
+      S.party.setMode(sessionStorage.getItem('bb-mode'));
     } catch {
       /* start with an empty room */
     }
@@ -139,6 +140,10 @@ function handle(e) {
     au.say(e.id);
   }
   if (e.t === 'ready') au.sfx('ready');
+  if (e.t === 'mode') {
+    au.sfx('gong', 0.5);
+    if (e.m === 'team') au.say('team');
+  }
   if (e.t === 'vote') au.sfx('select', 0.7);
   if (e.t === 'drop') S.sim?.remove(e.pid);
   if (e.t === 'phase') {
@@ -161,7 +166,11 @@ function handle(e) {
 function startFight() {
   const P = S.party;
   const list = P.match.map((pid) => P.players.get(pid)).sort(() => Math.random() - 0.5);
-  S.sim = createSim({ map: P.map, players: list.map((q) => ({ pid: q.pid, id: q.pick, name: q.name })) });
+  S.sim = createSim({
+    map: P.map,
+    team: P.mode === 'team',
+    players: list.map((q) => ({ pid: q.pid, id: q.pick, name: q.name })),
+  });
   S.view = createView();
   S.warm = prewarm(S.sim);
   S.mode = 'intro';
@@ -174,7 +183,13 @@ function startFight() {
 }
 const skip = () => {
   if ((S.mode === 'lobby' || S.mode === 'vote') && !S.party.force(Date.now()))
-    S.note = { m: 'NEED AT LEAST 2 READY - CPUS COUNT, BUT NOT WITHOUT A PERSON', until: S.clock + 150 };
+    S.note = {
+      m:
+        S.party.mode === 'team'
+          ? 'SOMEONE HAS TO BE READY FIRST'
+          : 'NEED AT LEAST 2 READY - CPUS COUNT, BUT NOT WITHOUT A PERSON',
+      until: S.clock + 150,
+    };
 };
 const endMatch = () => {
   if (S.mode === 'fight' || S.mode === 'intro' || S.mode === 'finish') {
@@ -196,6 +211,7 @@ function publish() {
   const s = S.party.snapshot();
   S.net.publish(s);
   sessionStorage.setItem('bb-cpus', S.party.cpus);
+  sessionStorage.setItem('bb-mode', S.party.mode);
   const w = JSON.stringify(s.players.filter((q) => !q.cpu).map(({ pid, name, pick }) => ({ pid, name, pick })));
   if (w !== who) sessionStorage.setItem('bb-who', (who = w));
 }
@@ -207,12 +223,12 @@ const controls = () => {
 };
 // only CPUs left fighting: nobody wants to sit through that at normal speed
 const rushing = () =>
-  S.mode === 'fight' && !S.sim.over && S.bots.length > 0 && S.sim.f.every((f) => f.st === 'out' || isCpu(f.pid));
+  S.mode === 'fight' && !S.sim.over && S.bots.length > 0 && S.sim.f.every((f) => f.foe || f.st === 'out' || isCpu(f.pid));
 // Nobody touching a phone? Warn, then take that fighter out.
 function sleepers() {
   S.dozing = null;
   for (const f of S.sim.f) {
-    if (f.st === 'out' || f.st === 'dying' || S.sim.over || isCpu(f.pid)) continue;
+    if (f.st === 'out' || f.st === 'dying' || S.sim.over || f.foe || isCpu(f.pid)) continue;
     const i = S.inputs[f.pid],
       k = i ? `${i.j}|${i.a}` : '',
       w = (S.awake[f.pid] ||= { k, at: S.t });
@@ -232,7 +248,7 @@ function buttons() {
   if (S.mode === shown) return;
   shown = S.mode;
   $('b-skip').hidden = shown !== 'lobby' && shown !== 'vote';
-  $('b-less').hidden = $('b-more').hidden = $('b-skip').hidden;
+  $('b-mode').hidden = $('b-less').hidden = $('b-more').hidden = $('b-skip').hidden;
   $('b-end').hidden = !['intro', 'fight', 'finish'].includes(shown);
 }
 function tick() {
@@ -290,7 +306,7 @@ function tick() {
       au.sfx('gong', 1);
       setTimeout(() => {
         if (S.mode !== 'finish') return;
-        au.say('tetelestai');
+        au.say(S.sim.team && !S.sim.won ? 'defeat' : 'tetelestai');
         au.fadeMusic(1.6);
       }, 420);
       S.view.addShake(14);
@@ -440,6 +456,15 @@ function drawLobby() {
     const y2 = y + 12 + parts.length * 10;
     text(g, 'ROOM CODE', X + 76, y2, '#b89ac8', 0.5);
     big(g, S.code, X + 78, y2 + 11, 3);
+    text(g, 'MODE', X + 76, 240, '#b89ac8', 0.5);
+    big(
+      g,
+      P.mode === 'team' ? 'VS GOLIATH' : 'FREE-FOR-ALL',
+      X + 76,
+      252,
+      1,
+      P.mode === 'team' ? ['#fff', '#ffb0a0', '#ff5a40', '#d02a22'] : undefined,
+    );
     const L = P.live(),
       rd = P.seated().filter((q) => !q.cpu).length,
       n = P.robots().length;
@@ -453,7 +478,7 @@ function drawLobby() {
   }
   const L = P.live(),
     noPick = L.filter((q) => !q.pick),
-    alone = !L.length || L.length + P.robots().length < 2;
+    alone = !L.length || L.length + P.robots().length < P.need();
   let m;
   if (P.startAt) {
     const s = Math.ceil((P.startAt - Date.now()) / 1000);
@@ -524,6 +549,7 @@ function drawVote() {
   text(g, 'ROOM ' + S.code, W - 6, 4, '#ffab52', 1);
   const n = P.robots().length;
   if (n) text(g, `+ ${n} CPU${n > 1 ? 'S' : ''}`, 6, 4, '#ffab52', 0);
+  if (P.mode === 'team') text(g, 'VS GOLIATH', 6, n ? 15 : 4, '#ff8a6a', 0);
 }
 export function logo(x, y, t) {
   const bob = Math.sin(t * 0.04) * 2;
@@ -553,8 +579,28 @@ function drawFinish() {
       R(g, '#ffcf45', 0, 228, W, 2);
       g.restore();
       const j = a < 24 ? Math.round((Math.random() - 0.5) * (24 - a) * 0.6) : 0;
-      big(g, 'TETELESTAI', 320 + j, 138 + j, k, ['#fff', '#fff6b0', '#ffe14a', '#ffb02a', '#ff7a1e', '#d3321d']);
-      if (a > 30) text(g, 'IT IS FINISHED', 320, 210, '#fff', 0.5);
+      const lost = s.team && !s.won;
+      big(g, lost ? 'DEFEATED' : 'TETELESTAI', 320 + j, 138 + j, k, [
+        '#fff',
+        '#fff6b0',
+        '#ffe14a',
+        '#ffb02a',
+        '#ff7a1e',
+        '#d3321d',
+      ]);
+      if (a > 30)
+        text(
+          g,
+          lost
+            ? s.wave > 3
+              ? 'GOLIATH IS STILL STANDING. TRY AGAIN'
+              : `THE PHILISTINES WIN ON WAVE ${Math.max(1, s.wave)}. TRY AGAIN`
+            : 'IT IS FINISHED',
+          320,
+          210,
+          '#fff',
+          0.5,
+        );
     }
     return;
   }
@@ -590,8 +636,8 @@ function drawFinish() {
   R(g, '#ffcf45', 0, H - 54 * e, W, 1);
   R(g, '#ffcf45', 0, 34 * e, W, 1);
   if (u >= 1) {
-    text(g, 'LAST DISCIPLE STANDING', 320, 13, '#ffe14a', 0.5);
-    big(g, w.name + ' WINS!', 320, H - 47, 3);
+    text(g, s.team ? 'GOLIATH HAS FALLEN - MOST DAMAGE' : 'LAST DISCIPLE STANDING', 320, 13, '#ffe14a', 0.5);
+    big(g, s.team ? 'MVP: ' + w.name : w.name + ' WINS!', 320, H - 47, 3);
     text(g, `${byId[w.id].name} - ${byId[w.id].title}   KO${w.kos}`, 320, H - 13, byId[w.id].color, 0.5);
   }
   const L = 190 + SIGS[w.id].dur + 70;
@@ -633,7 +679,16 @@ function draw() {
         g.restore();
       }
       text(g, 'STAND ON A WEAPON AND PRESS FIGHT TO GRAB IT', 320, 318, '#ffe14a', 0.5);
-      text(g, 'KNOCK EVERYONE OFF - 3 LIVES EACH - PRESS JUMP TWICE TO JUMP HIGHER', 320, 332, '#fff', 0.5);
+      text(
+        g,
+        S.sim.team
+          ? 'WORK TOGETHER - 3 WAVES OF PHILISTINES, THEN GOLIATH'
+          : 'KNOCK EVERYONE OFF - 3 LIVES EACH - PRESS JUMP TWICE TO JUMP HIGHER',
+        320,
+        332,
+        '#fff',
+        0.5,
+      );
       if (S.t < 108) {
         const x = S.t < 12 ? 320 - (12 - S.t) * 50 : S.t > 98 ? 320 + (S.t - 98) * 60 : 320;
         big(g, m.name, x, 110, 5);
@@ -679,6 +734,8 @@ $('b-skip').onclick = () => {
   skip();
 };
 const cpus = (d) => (S.mode === 'lobby' || S.mode === 'vote') && S.party.addCpus(d);
+const flipMode = () => (S.mode === 'lobby' || S.mode === 'vote') && S.party.setMode(S.party.mode === 'team' ? 'brawl' : 'team');
+$('b-mode').onclick = flipMode;
 $('b-less').onclick = () => cpus(-1);
 $('b-more').onclick = () => cpus(1);
 $('b-full').onclick = () =>
@@ -726,6 +783,7 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     skip();
   }
+  if (e.key === 'g' || e.key === 'G') flipMode();
   if (e.key === '+' || e.key === '=') cpus(1);
   if (e.key === '-') cpus(-1);
   if (e.key === 'm' || e.key === 'M') au.toggleMusic();

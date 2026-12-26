@@ -3,7 +3,18 @@ import { VENTS, seaEdge } from './hazards.js';
 // Where a bot should be heading to stay out of the current hazard: {x} to run to, {x, up} to climb to, or null.
 function refuge(sim, me) {
   const h = sim.hz,
-    F = sim.floor[0];
+    F = sim.floor[0],
+    b = sim.boss;
+  // Goliath is winding up and we are in front of him: get behind him
+  if (
+    b &&
+    !me.foe &&
+    (b.st === 'swing' || b.st === 'slam') &&
+    b.t < b.wind &&
+    (me.x - b.x) * b.d > -10 &&
+    Math.abs(me.x - b.x) < 125
+  )
+    return { x: Math.max(F.x + 20, Math.min(sim.floor.at(-1).x + sim.floor.at(-1).w - 20, b.x - b.d * 70)) };
   if (h.kind === 'walls' && h.t > 50 && h.t < 480) {
     const e = seaEdge(1) + 14;
     if (me.x < e || me.x > 640 - e) return { x: 320 };
@@ -37,7 +48,8 @@ function scorching(sim, me, dir) {
     return d * dir > 0 && Math.abs(d) < 74;
   });
 }
-export function createBot(pid, R = Math.random) {
+// opt is for Philistines: foe, lag (steps between thoughts), aggro (chance to swing), speed
+export function createBot(pid, R = Math.random, { foe = false, lag = 0, aggro = 0.75, speed = 1 } = {}) {
   const s = { x: 0, d: 0, j: 0, a: 0 };
   let think = 0,
     dizzy = 0, // how long left has been right
@@ -51,6 +63,7 @@ export function createBot(pid, R = Math.random) {
     let o = brain(sim);
     const me = sim.f.find((f) => f.pid === pid);
     if (me && heed && !fleeing && me.ground && scorching(sim, me, o.x)) o = { ...o, x: 0 };
+    if (speed !== 1) o = { ...o, x: o.x * speed };
     return dizzy > 90 ? { ...o, x: -o.x } : o;
   };
   function brain(sim) {
@@ -65,7 +78,8 @@ export function createBot(pid, R = Math.random) {
       return s;
     }
     if (
-      sim.beasts.some((b) => Math.abs(b.x - me.x) < 60 && (b.x - me.x) * b.d < 0) &&
+      (sim.beasts.some((b) => Math.abs(b.x - me.x) < 60 && (b.x - me.x) * b.d < 0) ||
+        (heed && sim.shocks?.some((b) => Math.abs(b.x - me.x) < 46 && (b.x - me.x) * b.d < 0))) &&
       me.y > 285 &&
       me.jumps < 2 &&
       me.vy >= -1
@@ -73,8 +87,9 @@ export function createBot(pid, R = Math.random) {
       s.j++;
       return s;
     }
-    if (sim.hz.kind !== hazard) {
-      hazard = sim.hz.kind;
+    const now = sim.boss ? `${sim.boss.st}` : sim.hz.kind;
+    if (now !== hazard) {
+      hazard = now;
       heed = R() < 0.75; // not every CPU notices every hazard
     }
     const go = heed && refuge(sim, me);
@@ -94,10 +109,10 @@ export function createBot(pid, R = Math.random) {
       return s;
     }
     if (--think > 0) return s;
-    think = 4 + Math.floor(R() * 10);
+    think = (lag || 4) + Math.floor(R() * (lag || 10));
     let tgt = null,
       bd = 1e9;
-    const want = !me.weapon || R() < 0.2;
+    const want = !foe && (!me.weapon || R() < 0.2);
     for (const it of sim.items)
       if (want) {
         if (it.type === 'ark' && R() < 0.97) continue;
@@ -109,13 +124,15 @@ export function createBot(pid, R = Math.random) {
       }
     if (!tgt)
       for (const f of sim.f)
-        if (f !== me && f.st === 'play') {
+        if (f !== me && f.st === 'play' && !(sim.team && !f.foe === !foe)) {
           const d = Math.abs(f.x - me.x) + Math.abs(f.y - me.y) * 1.4;
           if (d < bd) {
             bd = d;
             tgt = f;
           }
         }
+    const B = !foe && sim.boss;
+    if (B && !tgt && B.st !== 'dying' && B.st !== 'drop') tgt = { x: B.x, y: Math.max(B.y - 60, Math.min(B.y, me.y)), big: 1 };
     for (const l of sim.lions) if (heed && l.st !== 'out' && Math.abs(l.x - me.x) < 60 && Math.abs(l.y - me.y) < 30) tgt = l;
     if (!tgt) {
       s.x = 0;
@@ -123,11 +140,11 @@ export function createBot(pid, R = Math.random) {
     }
     const dx = tgt.x - me.x,
       dy = tgt.y - me.y,
-      rng = tgt.item ? 8 : me.weapon?.type === 'bow' ? 150 : me.weapon ? 34 : 18;
+      rng = (tgt.item ? 8 : me.weapon?.type === 'bow' ? 150 : me.weapon ? 34 : 18) + (tgt.big ? 18 : 0);
     s.x = Math.abs(dx) > rng ? Math.sign(dx) : Math.sign(dx) * (Math.sign(dx) !== me.face ? 1 : 0);
     s.d = dy > 30 && R() < 0.5 ? 1 : 0;
     if (dy < -30 && R() < 0.5) s.j++;
-    if (Math.abs(dx) <= rng + 6 && Math.abs(dy) < 34 && R() < 0.75) s.a++;
+    if (Math.abs(dx) <= rng + 6 && Math.abs(dy) < 34 && R() < aggro) s.a++;
     return s;
   }
 }

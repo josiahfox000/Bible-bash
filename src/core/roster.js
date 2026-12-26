@@ -14,7 +14,9 @@ export const ROSTER = [
   { id: 'judas', name: 'JUDAS', title: 'THE BAG MAN', color: '#a9b04a' },
 ];
 export const IDS = ROSTER.map((r) => r.id);
-export const byId = Object.fromEntries(ROSTER.map((r) => [r.id, r]));
+// the other side, in team mode
+export const FOES = ['phil1', 'phil2', 'phil3'].map((id) => ({ id, name: 'PHILISTINE', title: 'OF GATH', color: '#e0483a' }));
+export const byId = Object.fromEntries([...ROSTER, ...FOES].map((r) => [r.id, r]));
 export const MAPS = [
   { id: 'golgotha', name: 'GOLGOTHA', color: '#c0563f' },
   { id: 'temple', name: 'THE TEMPLE', color: '#e8b64c' },

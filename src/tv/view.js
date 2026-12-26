@@ -1,6 +1,6 @@
 // Draws a running match and turns rule events into sparks, shakes and sounds.
 import { R, art, big, circle, disc, hash, line, text, tw, rot } from './gfx.js';
-import { drawFighter, put, headIcon } from './actor.js';
+import { drawFighter, put, headIcon, drawBoss, bossFrame } from './actor.js';
 import { drawBack, drawStage, drawJesus, dove } from './stageart.js';
 import { drawFront } from './stageart2.js';
 import { drawItem, prop, CHUNK, arrow, RARE, ark, weapon, wheel, GRIP } from './items.js';
@@ -45,6 +45,13 @@ export function placeTags(tags) {
 export function* prewarm(sim) {
   const frames = fightFrames();
   for (const [k, p] of frames) for (const f of sim.f) yield sprite(f.id, k, p);
+  if (sim.team) {
+    for (const [k, p] of frames)
+      for (const id of ['phil1', 'phil2', 'phil3']) if (!/^(bl|sl|ride|de)/.test(k)) yield sprite(id, k, p);
+    for (const st of ['walk', 'swing', 'slam', 'crouch', 'fall', 'dying'])
+      for (const act of ['idle', 'run', 'swing', 'slam', 'jump', 'fall', 'hurt', 'die'])
+        for (let t = 0; t < 90; t += 2) yield sprite('goliath', ...bossFrame({ st, act, t, wind: 38 }, t));
+  }
   const turn = function* (src, key, px, py) {
     for (let i = 0; i < 32; i++) yield rot(NOWHERE, src, key, px, py, 0, 0, (i * Math.PI) / 16);
   };
@@ -104,6 +111,70 @@ export function createView({ quiet = false } = {}) {
         fx.push({ k: 'star', x: e.x + e.dir * -4, y: e.y, t: 0, r: 8 + e.k });
         burst(e.x, e.y, 5 + e.k, ['#fff', '#ffe14a', '#ffab52'], 2 + e.k * 0.3);
         shake = Math.max(shake, e.k * 0.3);
+        break;
+      case 'club':
+        snd('heavy', 1);
+        snd('gong', 0.5);
+        fx.push({ k: 'star', x: e.x, y: e.y, t: 0, r: 24 });
+        fx.push({ k: 'ring', x: e.x, y: e.y, t: 0, r: 60, col: '#fff' });
+        burst(e.x, e.y, 30, ['#fff', '#ffe14a', ...RED], 7, { a: e.dir > 0 ? -0.4 : 3.5, w: 1 });
+        pop('WHAM!', e.x, e.y - 34, '#ffe14a', 50);
+        shake = 14;
+        break;
+      case 'foe':
+        snd('djump', 0.3);
+        break;
+      case 'wave':
+        snd('trumpet', 0.8);
+        voice('wave' + e.n);
+        ban(`WAVE ${e.n}`, undefined, 100);
+        break;
+      case 'clear':
+        snd('ready', 1);
+        ban(e.n < 3 ? `WAVE ${e.n} CLEARED` : 'IT GOT QUIET...', ['#fff', '#d8ffd0', '#5dff5a'], 110);
+        break;
+      case 'goliath':
+        snd('roar', 1);
+        snd('quake', 0.8);
+        voice('goliath');
+        ban('GOLIATH!', undefined, 150);
+        break;
+      case 'windup':
+        snd('warn', 0.35);
+        break;
+      case 'clubswing':
+      case 'leap':
+        snd('swingbig', 1);
+        break;
+      case 'stomp':
+        snd('slab', 1);
+        shake = Math.max(shake, 11);
+        burst(e.x, e.y - 2, 30, ['#d8c8a8', '#8a6a4a', '#fff'], 5, { up: 2, s: 3 });
+        break;
+      case 'bosshit':
+        snd(e.dmg > 15 ? 'heavy' : Math.random() < 0.5 ? 'punch1' : 'punch2', 0.7);
+        fx.push({ k: 'star', x: e.x, y: e.y, t: 0, r: 8 + e.dmg * 0.4 });
+        burst(e.x, e.y, 6, ['#fff', '#ffcf45', ...RED], 3);
+        break;
+      case 'rage':
+        snd('roar', 1);
+        ban('GOLIATH IS ANGRY', undefined, 100);
+        shake = 10;
+        break;
+      case 'stone':
+        // one smooth stone, right in the forehead
+        snd('gong', 1);
+        snd('heavy', 1);
+        fx.push({ k: 'star', x: e.x, y: e.y, t: 0, r: 34 });
+        fx.push({ k: 'ring', x: e.x, y: e.y, t: 0, r: 90, col: '#fff2a0' });
+        burst(e.x, e.y, 40, ['#fff', '#ffe14a', '#9a94a8'], 6);
+        pop('BONK', e.x, e.y - 24, '#fff', 70);
+        sim.freeze = 14;
+        break;
+      case 'fallen':
+        snd('angels', 0.6);
+        voice('fallen');
+        ban('GOLIATH HAS FALLEN', ['#fff', '#fff2a0', '#ffcf45', '#ff8a1e'], 100);
         break;
       case 'slash':
         snd(e.heavy ? 'heavy' : 'slash', 0.8);
@@ -214,6 +285,14 @@ export function createView({ quiet = false } = {}) {
         burst(e.x, e.y, 30, ['#fff', '#8fdcff', '#2f7fd8'], 5, { a: -1.57, w: 1.6 });
         break;
       case 'ko': {
+        if (e.foe) {
+          snd(e.how === 'fall' ? 'splat' : 'die', 0.45);
+          fx.push({ k: 'puff', x: e.x, y: Math.min(H - 6, e.y - 14), t: 0 });
+          burst(e.x, Math.min(H - 6, e.y - 18), 18, [...RED, '#ffcf45'], 4, { up: 1 });
+          const k = e.by && sim.f.find((f) => f.pid === e.by);
+          if (k) pop('KO!', k.x, k.y - 70, '#ffe14a', 35);
+          break;
+        }
         const c = byId[e.id].color;
         if (e.how === 'fall') {
           snd('splat', 0.9);
@@ -425,7 +504,7 @@ export function createView({ quiet = false } = {}) {
           );
       }
       if (f.st === 'play' && f.stun > 6 && Math.hypot(f.vx, f.vy) > 5) part(f.x, f.y - 20, 0, 0, 14, '#ffffff', 3, 0);
-      if (f.st === 'play' && f.hp <= 20 && Math.random() < 0.08)
+      if (f.st === 'play' && f.hp <= 20 && !f.foe && Math.random() < 0.08)
         part(f.x + f.face * 7, f.y - 38, f.face * 0.5, -0.6, 16, '#8fdcff', 2, 0.12);
     }
     for (const b of sim.beasts) if (Math.random() < 0.5) part(b.x - b.d * 10, b.y - 2, -b.d, -Math.random(), 18, '#d8c8a8', 3, 0);
@@ -520,6 +599,25 @@ export function createView({ quiet = false } = {}) {
     }
     for (const it of sim.items) drawItem(g, it, c, RARE[WEAPONS[it.type].rarity]);
     if (!o.zoom) for (const f of sim.f) shadow(g, sim, f);
+    const B = sim.boss;
+    if (B) {
+      g.save();
+      g.globalAlpha = 0.45;
+      disc(g, '#05020a', B.x, B.floor + 2, Math.max(8, 32 - (B.floor - B.y) * 0.1), 4);
+      g.restore();
+      if (B.st === 'swing' && B.t < B.wind && (c >> 2) & 1) {
+        g.save();
+        g.globalAlpha = 0.3;
+        R(g, '#ff3018', B.d > 0 ? B.x : B.x - 104, B.y - 110, 104, 110);
+        g.restore();
+      }
+      drawBoss(g, B, c);
+      if (['swing', 'slam', 'crouch'].includes(B.st) && B.t < (B.wind || 30) && (c >> 2) & 1)
+        big(g, '!', B.x, Math.max(34, B.y - 150), 3);
+      if (B.st === 'dying' && B.t < 34)
+        for (let i = 0; i < 5; i++)
+          R(g, '#ffe14a', B.x + Math.cos(c * 0.2 + i * 1.26) * 26 - 2, B.y - 122 + Math.sin(c * 0.2 + i * 1.26) * 6, 4, 4);
+    }
     // knocked-out flash: behind the fighters, so it never hides the ones still fighting
     for (const e of fx)
       if (e.k === 'column') {
@@ -559,6 +657,17 @@ export function createView({ quiet = false } = {}) {
           else R(g, RARE[WEAPONS[it.type].rarity], it.x - 2, it.y - 13, 5, 5);
         for (const f of order)
           if ((f.st === 'play' || f.st === 'descend') && f !== o.star) drawFighter(g, f, c, { outline: byId[f.id].color });
+        if (B) drawBoss(g, B, c, '#ff5a30');
+      }
+    }
+    for (const q of sim.shocks || []) {
+      // a ridge of broken ground racing along the floor: jump it
+      const u = Math.min(1, q.t / 4, (60 - q.t) / 12);
+      for (let i = -3; i <= 3; i++) {
+        const hh = (17 - Math.abs(i) * 4) * u * (0.8 + 0.3 * hash(i + (c >> 1)));
+        R(g, '#12080f', q.x + i * 5 - 1, q.y - hh - 1, 6, hh + 1);
+        R(g, i & 1 ? '#8a6a4a' : '#c8a070', q.x + i * 5, q.y - hh, 4, hh);
+        R(g, '#ffe0b0', q.x + i * 5, q.y - hh, 4, 2);
       }
     }
     for (const b of sim.beasts)
@@ -675,7 +784,7 @@ export function createView({ quiet = false } = {}) {
         }
     if (!o.zoom) {
       const tags = sim.f
-        .filter((f) => f.st === 'play' || f.st === 'descend')
+        .filter((f) => !f.foe && (f.st === 'play' || f.st === 'descend'))
         .map((f) => ({
           f,
           x: f.x,
@@ -683,6 +792,13 @@ export function createView({ quiet = false } = {}) {
           w: tw(f.name) + 4,
         }));
       placeTags(tags);
+      for (const f of sim.f)
+        if (f.foe && f.st === 'play') {
+          const x = Math.round(f.x),
+            y = f.y - 58;
+          R(g, '#12080f', x - 9, y, 18, 4);
+          R(g, '#ff3a2a', x - 8, y + 1, (16 * f.hp) / f.max, 2);
+        }
       // just arrived: a bouncing arrow so you can find yourself (drawn first, so it never covers a name)
       const b = (sim.clock >> 3) & 1;
       for (const { f, x, y } of tags)
@@ -697,7 +813,7 @@ export function createView({ quiet = false } = {}) {
         text(g, sim.mixed ? [...f.name].reverse().join('') : f.name, x, y, col, 0.5);
         if (f.st === 'play') {
           R(g, '#12080f', x - 11, y + 8, 22, 4);
-          R(g, f.hp > 50 ? '#5dff5a' : f.hp > 25 ? '#ffd23f' : '#ff3a2a', x - 10, y + 9, (20 * f.hp) / HP, 2);
+          R(g, f.hp > 50 ? '#5dff5a' : f.hp > 25 ? '#ffd23f' : '#ff3a2a', x - 10, y + 9, (20 * f.hp) / f.max, 2);
         }
         if (f.y < -4) for (let i = 0; i < 4; i++) R(g, col, x - i, y - 5 + i - b, i * 2 + 1, 1); // above the screen
       }
@@ -718,7 +834,8 @@ export function createView({ quiet = false } = {}) {
     }
   }
   function hud(g, sim, code) {
-    const n = sim.f.length,
+    const team = sim.f.filter((f) => !f.foe),
+      n = team.length,
       cw = Math.min(106, Math.floor(636 / n));
     const x0 = Math.floor((W - cw * n) / 2);
     g.save();
@@ -733,7 +850,7 @@ export function createView({ quiet = false } = {}) {
       R(g, '#ffcf45', x, 23, 6, 8);
       R(g, '#fff2a0', x + 1, 24, 2, 5);
     }
-    sim.f.forEach((f, i) => {
+    team.forEach((f, i) => {
       const x = x0 + i * cw,
         out = f.stocks <= 0,
         col = byId[f.id].color;
@@ -771,6 +888,35 @@ export function createView({ quiet = false } = {}) {
       }
       g.restore();
     });
+    const b = sim.boss;
+    if (b) {
+      const x = 110,
+        w = 420,
+        y = 339;
+      b.vh = b.vh === undefined ? 0 : b.vh + (b.hp - b.vh) * (b.vh < b.hp ? 0.05 : 0.08);
+      const full = Math.min(b.hp, b.st === 'drop' || b.t < 0 ? b.vh : b.hp);
+      R(g, '#12080f', x - 3, y - 3, w + 6, 17);
+      R(g, '#ffcf45', x - 2, y - 2, w + 4, 15);
+      R(g, '#3a0808', x, y, w, 11);
+      R(g, '#fff', x, y, (w * b.vh) / b.max, 11);
+      R(g, b.rage ? '#ff3a1e' : '#d02a22', x, y, (w * full) / b.max, 11);
+      R(g, b.rage ? '#ffb05a' : '#ff7a5a', x, y, (w * full) / b.max, 3);
+      for (let i = 1; i < 10; i++) R(g, '#12080f', x + (w * i) / 10, y, 1, 11);
+      big(g, 'GOLIATH OF GATH', 320, 322, 1, ['#fff', '#ffe14a', '#ff8a1e']);
+    } else if (sim.team && sim.wave && !sim.over) {
+      text(
+        g,
+        sim.left
+          ? `WAVE ${sim.wave} OF 3 - ${sim.left} PHILISTINE${sim.left > 1 ? 'S' : ''} LEFT`
+          : sim.wave < 3
+            ? 'CATCH YOUR BREATH'
+            : 'SOMETHING BIG IS COMING',
+        320,
+        H - 13,
+        '#ffe14a',
+        0.5,
+      );
+    }
     if (code) {
       text(g, 'JOIN ' + code, W - 6, H - 11, '#ffab52', 1);
     }

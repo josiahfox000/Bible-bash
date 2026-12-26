@@ -8,13 +8,15 @@ An over-the-top 16-bit brawler for 1 to 12 people, plus CPU fighters. The TV sho
    Tap **- / +** next to CPUS to add computer fighters. They give up their spot, or their disciple, if a person wants it.
 3. Vote for a map. Then fight.
 
+**All vs Goliath** (switch it on the pick screen): everyone on one team, no hurting each other. Three waves of Philistines, then Goliath. Knocked-out players come back with one life after each wave. One person can play it alone.
+
 Controls: joystick to move (pull down to drop through a platform), JUMP (tap again in the air to double jump), FIGHT to hit or to grab the weapon you're standing on.
 
-Host: move the mouse for the buttons. **Space** starts early, **+ / -** adds or removes a CPU, **M** music, **F** full screen.
+Host: move the mouse for the buttons. **Space** starts early, **+ / -** adds or removes a CPU, **G** switches mode, **M** music, **F** full screen.
 
 ## Developer notes
 - `npm run build` builds into `dist/`. `npm test` runs the rules. `npm run e2e` plays a full game with a TV and phones.
 - `?net=local` runs without Firebase, with every phone as a tab in the same browser.
-- `src/core` is the rules (no drawing), `src/tv` is the screen, `src/phone` is the controller, `src/net` is the connection. Weapon numbers are at the top of `src/core/sim.js`; map layouts are in `src/core/stages.js`.
+- `src/core` is the rules (no drawing), `src/tv` is the screen, `src/phone` is the controller, `src/net` is the connection. Weapon numbers are at the top of `src/core/sim.js`; map layouts are in `src/core/stages.js`; the waves and Goliath are in `src/core/waves.js`.
 - All art is drawn by code (`src/tv/rig.js`, `stageart.js`). Audio is pre-rendered by `tools/make_*.py`; the announcer uses the Kokoro voice model (Apache 2.0).
 - Shares Deep Spot's Firebase project and its published rules (`database.rules.json` is a copy). Rooms are prefixed `BB-`. Controls go over a direct phone-to-TV link when possible, and through Firebase when not.

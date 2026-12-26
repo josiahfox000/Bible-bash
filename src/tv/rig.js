@@ -157,6 +157,51 @@ export const LOOK = {
   king1: { skin: 'fair', cloth: 'purple', trim: 'gold', hair: 'crown', beard: 'long', hc: 'greyhair', robe: 1, scale: 0.86 },
   king2: { skin: 'dark', cloth: 'red', trim: 'gold', hair: 'crown', beard: 'full', hc: 'black', robe: 1, scale: 0.86 },
   king3: { skin: 'olive', cloth: 'teal', trim: 'gold', hair: 'crown', beard: 'goatee', hc: 'brownhair', robe: 1, scale: 0.86 },
+  phil1: {
+    skin: 'tan',
+    cloth: 'rust',
+    trim: 'gold',
+    hair: 'plume',
+    plume: 'red',
+    beard: 'goatee',
+    hc: 'black',
+    wrist: 'gold',
+    scale: 0.92,
+  },
+  phil2: {
+    skin: 'olive',
+    cloth: 'black',
+    trim: 'gold',
+    hair: 'plume',
+    plume: 'white',
+    beard: 'none',
+    hc: 'black',
+    wrist: 'gold',
+    scale: 0.96,
+  },
+  phil3: {
+    skin: 'brown',
+    cloth: 'purple',
+    trim: 'gold',
+    hair: 'plume',
+    plume: 'orange',
+    beard: 'full',
+    hc: 'black',
+    wrist: 'gold',
+    scale: 0.92,
+  },
+  goliath: {
+    skin: 'tan',
+    cloth: 'red',
+    trim: 'gold',
+    hair: 'helm',
+    beard: 'long',
+    hc: 'black',
+    wrist: 'gold',
+    chain: 1,
+    paint: 1,
+    big: 2.25,
+  },
   judas: { skin: 'olive', cloth: 'mustard', trim: 'black', hair: 'hood', beard: 'full', hc: 'black', hood: 'mustard' },
 };
 const D = Math.PI / 180;
@@ -252,24 +297,34 @@ export function joints(p, s = 1) {
 }
 
 class Buf {
-  constructor() {
-    this.c = new Uint8ClampedArray(SW * SH * 4);
-    this.g = new Uint8Array(SW * SH);
+  // k > 1: a bigger canvas for giants, with details (eyes, straps) drawn k pixels wide
+  constructor(k = 1) {
+    this.k = Math.round(k);
+    this.w = Math.round(SW * k);
+    this.h = Math.round(SH * k);
+    this.ox = Math.round(OX * k);
+    this.oy = Math.round(OY * k);
+    this.c = new Uint8ClampedArray(this.w * this.h * 4);
+    this.g = new Uint8Array(this.w * this.h);
     this.n = 0;
   }
   // tapered capsule with spherical shading; new group darkens its rim where it overlaps older parts
   cap(a, b, r0, r1, R, { bias = 0, rim = true, clip } = {}) {
     const g = ++this.n;
-    const ax = a[0] + OX,
-      ay = a[1] + OY,
-      bx = b[0] + OX,
-      by = b[1] + OY;
+    const ax = a[0] + this.ox,
+      ay = a[1] + this.oy,
+      bx = b[0] + this.ox,
+      by = b[1] + this.oy;
     const m = Math.max(r0, r1) + 1;
     const dx = bx - ax,
       dy = by - ay,
       L2 = dx * dx + dy * dy || 1e-6;
-    for (let y = Math.max(0, Math.floor(Math.min(ay, by) - m)); y <= Math.min(SH - 1, Math.ceil(Math.max(ay, by) + m)); y++)
-      for (let x = Math.max(0, Math.floor(Math.min(ax, bx) - m)); x <= Math.min(SW - 1, Math.ceil(Math.max(ax, bx) + m)); x++) {
+    for (let y = Math.max(0, Math.floor(Math.min(ay, by) - m)); y <= Math.min(this.h - 1, Math.ceil(Math.max(ay, by) + m)); y++)
+      for (
+        let x = Math.max(0, Math.floor(Math.min(ax, bx) - m));
+        x <= Math.min(this.w - 1, Math.ceil(Math.max(ax, bx) + m));
+        x++
+      ) {
         const px = x + 0.5,
           py = y + 0.5;
         let t = ((px - ax) * dx + (py - ay) * dy) / L2;
@@ -278,8 +333,8 @@ class Buf {
           nx = (px - ax - dx * t) / r,
           ny = (py - ay - dy * t) / r,
           d = nx * nx + ny * ny;
-        if (d > 1 || (clip && !clip(px - OX, py - OY))) continue;
-        const i = y * SW + x;
+        if (d > 1 || (clip && !clip(px - this.ox, py - this.oy))) continue;
+        const i = y * this.w + x;
         const nz = Math.sqrt(1 - d);
         const l = nx * 0.38 - ny * 0.62 + nz * 0.62 + bias;
         let k = l > 0.86 ? 4 : l > 0.52 ? 3 : l > 0.08 ? 2 : 1;
@@ -295,11 +350,14 @@ class Buf {
     this.g[i] = g || 1;
   }
   px(q, col, only = true) {
-    const x = Math.floor(q[0] + OX),
-      y = Math.floor(q[1] + OY);
-    if (x < 0 || y < 0 || x >= SW || y >= SH) return;
-    const i = y * SW + x;
-    if (!only || this.g[i]) this.set(i, col, this.g[i] || 1);
+    const x = Math.floor(q[0] + this.ox),
+      y = Math.floor(q[1] + this.oy);
+    for (let v = y; v < y + this.k; v++)
+      for (let u = x; u < x + this.k; u++) {
+        if (u < 0 || v < 0 || u >= this.w || v >= this.h) continue;
+        const i = v * this.w + u;
+        if (!only || this.g[i]) this.set(i, col, this.g[i] || 1);
+      }
   }
   line(a, b, col, only = true) {
     const n = Math.ceil(Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]))) || 1;
@@ -308,11 +366,12 @@ class Buf {
   outline() {
     const { g, c } = this;
     const add = [];
-    for (let y = 0; y < SH; y++)
-      for (let x = 0; x < SW; x++) {
-        const i = y * SW + x;
+    for (let y = 0; y < this.h; y++)
+      for (let x = 0; x < this.w; x++) {
+        const i = y * this.w + x;
         if (g[i]) continue;
-        if ((x && g[i - 1]) || (x < SW - 1 && g[i + 1]) || (y && g[i - SW]) || (y < SH - 1 && g[i + SW])) add.push(i);
+        if ((x && g[i - 1]) || (x < this.w - 1 && g[i + 1]) || (y && g[i - this.w]) || (y < this.h - 1 && g[i + this.w]))
+          add.push(i);
       }
     for (const i of add) {
       c[i * 4] = 18;
@@ -432,6 +491,13 @@ function drawHead(b, j, L, p, S, H) {
     }
     b.px(q(0, -4.4), [230, 40, 60]);
   }
+  if (L.hair === 'plume') {
+    // the tall feathered headdress Philistines wear in old Egyptian carvings
+    for (let i = 0; i < 7; i++)
+      b.cap(q(-5 + i * 1.5, -4), q(-7.4 + i * 1.9, -10.4 - Math.sin((i / 6) * 3.1) * 1.6), 1.1 * s, 0.9 * s, C[L.plume]);
+    b.cap(q(-4.4, -3.4), q(3.8, -3.6), 1.7 * s, 1.6 * s, C.gold);
+    b.cap(q(-4.4, -1), q(-4.2, 2.4), 1.6 * s, 1.2 * s, C.gold);
+  }
   if (L.hair === 'helm') {
     b.cap(q(-2, -2.6), q(1.4, -3.4), 4.2 * s, 3.4 * s, C.gold);
     b.cap(q(-3.6, 0), q(-3, 3), 1.8 * s, 1.6 * s, C.gold);
@@ -450,9 +516,10 @@ function drawHead(b, j, L, p, S, H) {
 }
 
 export function renderPose(id, p) {
+  if (LOOK[id].big) p = { ...p, y: p.y * LOOK[id].big };
   const L = LOOK[id],
-    b = new Buf(),
-    j = joints(p, L.scale || 1),
+    b = new Buf(L.big),
+    j = joints(p, L.big || L.scale || 1),
     s = j.s,
     u = p.bulk;
   const S = SKIN[L.skin],
@@ -519,6 +586,7 @@ export function renderPose(id, p) {
     const an = (A) => Math.atan2(A[2][1] - A[1][1], A[2][0] - A[1][0]);
     return {
       data: b.c,
+      box: b,
       mask: b.g,
       hand: j.fA[2],
       hang: an(j.fA),
@@ -573,6 +641,7 @@ export function renderPose(id, p) {
   const ang = (A) => Math.atan2(A[2][1] - A[1][1], A[2][0] - A[1][0]);
   return {
     data: b.c,
+    box: b,
     mask: b.g,
     hand: fa[2],
     hang: ang(fa),
@@ -596,18 +665,20 @@ export function sprite(id, key, p) {
   let f = cache.get(k);
   if (f) return f;
   f = renderPose(id, typeof p === 'function' ? p() : p);
-  f.c = mkCanvas(SW, SH);
-  f.c.getContext('2d').putImageData(new ImageData(f.data, SW, SH), 0, 0);
+  const { w, h } = f.box;
+  f.box = { w, h, ox: f.box.ox, oy: f.box.oy };
+  f.c = mkCanvas(w, h);
+  f.c.getContext('2d').putImageData(new ImageData(f.data, w, h), 0, 0);
   f.tints = {};
   f.solid = (col) => {
     let t = f.tints[col];
     if (!t) {
-      t = f.tints[col] = mkCanvas(SW, SH);
+      t = f.tints[col] = mkCanvas(w, h);
       const g = t.getContext('2d');
       g.drawImage(f.c, 0, 0);
       g.globalCompositeOperation = 'source-in';
       g.fillStyle = col;
-      g.fillRect(0, 0, SW, SH);
+      g.fillRect(0, 0, w, h);
     }
     return t;
   };

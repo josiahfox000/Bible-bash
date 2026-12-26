@@ -244,3 +244,63 @@ test('one phone against CPUs, all the way to the next vote', { timeout: 100000 }
   assert.equal(await tv.evaluate(() => __bb.party.robots().length), 3);
   assert.deepEqual(errs, []);
 });
+
+test('team mode, one phone: three waves, Goliath, a win, then a loss', { timeout: 100000 }, async () => {
+  const errs = [],
+    c = await browser.newContext(),
+    c2 = EMU ? await browser.newContext() : c,
+    tv = await c.newPage(),
+    p = await c2.newPage();
+  for (const x of [tv, p]) x.on('pageerror', (e) => errs.push(e.message));
+  await tv.setViewportSize({ width: 1280, height: 720 });
+  await p.setViewportSize({ width: 320, height: 568 });
+  await tv.goto(`${base}?${Q}`);
+  await tv.waitForTimeout(1500);
+  await tv.click('#go');
+  await tv.waitForFunction(() => __bb.mode === 'lobby');
+  await p.goto(`${base}play.html?r=${await tv.evaluate(() => __bb.code)}&${Q}`);
+  await p.fill('#name', 'Josiah');
+  await p.click('#go');
+  await p.waitForSelector('#s-pick:not([hidden])');
+  await p.click('#modes [data-m=team]');
+  await p.waitForSelector('#modes [data-m=team].on');
+  await p.click('.card[data-id=peter]');
+  await p.waitForSelector('.card.mine');
+  await tv.waitForTimeout(3500);
+  await tv.screenshot({ path: SHOT + 'team-lobby.png' });
+  await p.evaluate(() => scrollTo(0, 0));
+  await p.screenshot({ path: SHOT + 'team-phone.png' });
+  await p.click('#ready');
+  const fight = async () => {
+    await p.waitForSelector('#s-vote:not([hidden])', { timeout: 30000 });
+    await p.click('.map[data-id=den]');
+    await tv.waitForFunction(() => __bb.mode === 'fight', null, { timeout: 15000 });
+  };
+  await fight();
+  await tv.waitForFunction(() => __bb.sim.f.some((f) => f.foe), null, { timeout: 8000 });
+  // skip through the waves: Philistines drop dead, the hero cannot be hurt
+  await tv.evaluate(() => {
+    window.cheat = setInterval(() => {
+      for (const f of __bb.sim.f)
+        if (f.foe) Object.assign(f, { st: 'out', stocks: 0 });
+        else Object.assign(f, { inv: 60, x: 320, y: Math.min(f.y, 290) });
+    }, 30);
+  });
+  await tv.waitForFunction(() => __bb.sim.boss?.st === 'walk', null, { timeout: 45000 });
+  await tv.screenshot({ path: SHOT + 'team-boss.png' });
+  await tv.evaluate(() => __bb.sim.hurtBoss(99999, __bb.sim.f[0], 1));
+  await tv.waitForFunction(() => __bb.mode === 'finish', null, { timeout: 8000 });
+  assert.ok(await tv.evaluate(() => __bb.sim.won && __bb.sim.winner.id === 'peter'));
+  await tv.evaluate(() => clearInterval(window.cheat));
+  await tv.waitForFunction(() => __bb.t > 300, null, { timeout: 12000 });
+  await tv.screenshot({ path: SHOT + 'team-win.png' });
+  await fight();
+  await tv.evaluate(() => {
+    Object.assign(__bb.sim.f[0], { stocks: 1, st: 'play', inv: 0, x: 20, y: 420, ground: false });
+  });
+  await tv.waitForFunction(() => __bb.mode === 'finish' && __bb.t > 80, null, { timeout: 9000 });
+  await tv.screenshot({ path: SHOT + 'team-loss.png' });
+  assert.equal(await tv.evaluate(() => __bb.sim.won), false);
+  await p.waitForSelector('#s-vote:not([hidden])', { timeout: 15000 });
+  assert.deepEqual(errs, []);
+});

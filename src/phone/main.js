@@ -159,6 +159,7 @@ const paintMaps = () => {
 $('ready').onclick = () => {
   if (me?.pick) net.send({ t: 'ready', on: !me.ready });
 };
+for (const b of $('modes').children) b.onclick = () => net.send({ t: 'mode', m: b.dataset.m });
 for (const [id, d] of [
   ['less', -1],
   ['more', 1],
@@ -204,6 +205,7 @@ function onRoom(r) {
     show('s-pick');
     const n = r.players.length - people(r).length;
     $('ncpu').textContent = n;
+    for (const b of $('modes').children) b.classList.toggle('on', b.dataset.m === (r.mode || 'brawl'));
     $('less').disabled = !n;
     $('more').disabled = r.players.length >= MAX;
     for (const b of $('grid').children) {

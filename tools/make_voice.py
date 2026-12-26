@@ -11,6 +11,7 @@ LINES = {
  'golgotha': 'Golgothah!', 'temple': 'The Temple!', 'manger': 'The Manger!',
  'redsea': 'The Red Sea!', 'babel': 'The Tower of Bayble!', 'whale': 'The Belly of the Whale!', 'den': "The Lions' Den!", 'furnace': 'The Fiery Furnace!',
  'walls': 'The sea is closing!', 'babble': 'Blargle shnorfin vadoobie!', 'gulp': 'Get off the tongue!', 'lions': 'Release the lions!', 'flames': 'Seven times hotter!',
+ 'team': 'All! versus Goliath!', 'wave1': 'Here come the Philistines!', 'wave2': 'Wave two!', 'wave3': 'Wave three!', 'goliath': 'Goliath!', 'fallen': 'Goliath has fallen!', 'defeat': 'You have been defeated!',
  'stampede': 'Stampede!', 'earthquake': 'Earthquake!', 'darkness': 'Darkness falls!', 'tables': 'Not in my house!',
  'ark': 'Do not touch the Ark!', 'smote': 'Smitten!', 'final': 'Final two!',
  'peter': 'Peter!', 'andrew': 'Andrew!', 'james': 'James! Son of Thunder!', 'john': 'John!', 'philip': 'Philip!',

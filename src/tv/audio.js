@@ -4,7 +4,7 @@ const SFX =
     ' ',
   );
 const VOX =
-  'title choose vote three two one fight tetelestai golgotha temple manger redsea babel whale den furnace walls babble gulp lions flames stampede earthquake darkness tables ark smote final peter andrew james john philip bart matthew thomas less thad simon judas'.split(
+  'title choose vote three two one fight tetelestai golgotha temple manger redsea babel whale den furnace walls babble gulp lions flames team wave1 wave2 wave3 goliath fallen defeat stampede earthquake darkness tables ark smote final peter andrew james john philip bart matthew thomas less thad simon judas'.split(
     ' ',
   );
 let ac, master, music, duck, voxBus, sfxBus;
