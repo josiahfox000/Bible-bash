@@ -104,6 +104,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       bufJ: 0,
       flip: 0,
       drop: 0,
+      coy: 0,
       moving: false,
       hitset: null,
       cd: {},
@@ -460,6 +461,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (f.inv > 0) f.inv--;
     if (f.stun > 0) f.stun--;
     if (f.drop) f.drop--;
+    if (f.coy) f.coy--;
     const free = f.stun === 0;
     const busy = f.dur > 0;
     if (f.chariot) {
@@ -483,6 +485,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       if (f.act === 'hurt') {
         f.act = 'idle';
         f.t = 0;
+        f.jumps = Math.min(f.jumps, 1); // getting hit always leaves you one jump to fight your way back
       }
       const slow = busy && f.ground ? (f.wk === 'fist' ? 0.55 : 0.3) : 1;
       const want = inp.x * RUNV * slow;
@@ -500,7 +503,8 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     }
     if (free && f.bufJ && f.jumps < 2) {
       f.bufJ = 0;
-      const air = !f.ground;
+      const air = !f.ground && !f.coy; // a few steps of grace after running off an edge
+      f.coy = 0;
       f.vy = air ? -JUMPV * 0.95 : -JUMPV;
       f.ground = false;
       if (air) {
@@ -515,17 +519,21 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (f.dur > 0 && !f.chariot && free) act(f);
     else if (!free) f.dur = 0;
     if (!playing(f)) return;
-    const oy = f.y;
+    let oy = f.y;
     const was = f.ground;
     f.vy = Math.min(8.5, f.vy + GRAV);
     f.x += f.vx;
     f.y += f.vy;
+    // came up just short of the top: help the feet over the lip instead of throwing them back out
+    for (const s of sim.floor)
+      if (!s.gone && f.vy >= 0 && oy > s.y && oy <= s.y + 8 && f.x > s.x && f.x < s.x + s.w) oy = f.y = s.y;
     // cliff sides: you can't walk through the stage from below
     for (const s of sim.floor)
       if (!s.gone && f.y > s.y + 8 && oy > s.y + 2 && f.y - 30 < s.y + s.h && f.x + 7 > s.x && f.x - 7 < s.x + s.w) {
         const inner = sim.floor.some((q) => q !== s && !q.gone && Math.abs(q.x + q.w - s.x) < 1);
         const l = f.x < s.x + s.w / 2;
-        f.x = l ? s.x - 7 : s.x + s.w + 7;
+        const to = l ? s.x - 7 : s.x + s.w + 7;
+        f.x = f.x > s.x && f.x < s.x + s.w ? to : f.x + clamp(to - f.x, -2.5, 2.5); // a shoulder brushing the wall eases out
         if (!inner || l) f.vx = 0;
       }
     const g = land(f, oy, surf, 6, f.drop > 0);
@@ -542,7 +550,10 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
         f.flip = 0;
       }
     } else {
-      if (was && f.jumps === 0) f.jumps = 1;
+      if (was && f.jumps === 0) {
+        f.jumps = 1;
+        if (!f.drop) f.coy = 6;
+      }
       f.ground = false;
     }
     if (f.ground && free && !f.chariot)
@@ -780,16 +791,18 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       if (t >= 740) {
         for (const s of h.segs) s.dy = 170 * Math.max(0, 1 - (t - 740) / 20);
         sim.rumble = 1;
+        // the slab scoops up anyone still falling through the hole
+        for (const s of h.segs)
+          for (const f of sim.f)
+            if (playing(f) && f.x > s.x && f.x < s.x + s.w && f.y > s.y + s.dy) {
+              f.y = s.y + s.dy;
+              f.vy = t === 760 ? -7 : 0;
+            }
       }
       if (t === 760) {
         for (const s of h.segs) {
           s.dy = 0;
           s.gone = false;
-          for (const f of sim.f)
-            if (playing(f) && f.x > s.x - 6 && f.x < s.x + s.w + 6 && f.y > s.y && f.y < s.y + 34) {
-              f.y = s.y;
-              f.vy = -7;
-            }
         }
         emit('slab', { segs: h.segs.map((s) => s.x + s.w / 2) });
         done();
@@ -859,8 +872,8 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       return;
     }
     sim.clock++;
-    const surf = surfaces();
     if (!sim.over) stepHazard();
+    const surf = surfaces(); // after the hazard, so a slab that just came back can be stood on
     for (const f of sim.f) stepFighter(f, inputs[f.pid] || (f.lj === null ? NONE : { x: 0, d: 0, j: f.lj, a: f.la }), surf);
     stepProps(surf);
     if (!sim.over) stepItems(surf);
