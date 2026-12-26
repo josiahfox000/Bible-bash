@@ -5,7 +5,7 @@ const memo = {};
 const m = (k, f) => (memo[k] ||= f());
 export const sword = (lv) =>
   m('sw' + lv, () => {
-    const L = 20 + lv * 9;
+    const L = 12 + lv * 10; // each level adds 10, the same as its reach in the sim
     return outlined(L + 12, 11, (g) => {
       R(g, '#6a7488', 9, 6, L - 3, 2);
       R(g, '#c4cee0', 9, 4, L - 1, 2);
