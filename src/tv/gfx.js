@@ -189,6 +189,7 @@ export function circle(g, c, x, y, r, w = 1) {
   }
 }
 const rc = new Map();
+const pixels = new WeakMap(); // source pixels, read back once per sprite
 // nearest-neighbour rotation in 32 steps, cached. (px,py) = pivot inside the source
 export function rot(g, src, key, px, py, x, y, ang, flip = false) {
   const st = ((Math.round(ang / (Math.PI / 16)) % 32) + 32) % 32,
@@ -198,7 +199,8 @@ export function rot(g, src, key, px, py, x, y, ang, flip = false) {
     const w = src.width,
       h = src.height,
       r = Math.ceil(Math.hypot(Math.max(px, w - px), Math.max(py, h - py))) + 1;
-    const s = src.getContext('2d').getImageData(0, 0, w, h).data;
+    let s = pixels.get(src);
+    if (!s) pixels.set(src, (s = src.getContext('2d').getImageData(0, 0, w, h).data));
     const cs = Math.cos((st * Math.PI) / 16),
       sn = Math.sin((st * Math.PI) / 16);
     c = art(r * 2, r * 2, (q) => {

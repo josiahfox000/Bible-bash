@@ -6,7 +6,7 @@ import { createParty, VOTE_MS } from '../core/party.js';
 import { createSim } from '../core/sim.js';
 import { createBot } from '../core/bot.js';
 import { ROSTER, MAPS, byId, IDS } from '../core/roster.js';
-import { createView } from './view.js';
+import { createView, prewarm } from './view.js';
 import { R, big, text, tw, art, grad, disc, hash, circle, line } from './gfx.js';
 import { sprite, OX, OY } from './rig.js';
 import { frameFor } from './anims.js';
@@ -165,6 +165,7 @@ function startFight() {
   const list = P.match.map((pid) => P.players.get(pid)).sort(() => Math.random() - 0.5);
   S.sim = createSim({ map: P.map, players: list.map((q) => ({ pid: q.pid, id: q.pick, name: q.name })) });
   S.view = createView();
+  S.warm = prewarm(S.sim);
   S.mode = 'intro';
   S.t = 0;
   S.cd = -1;
@@ -520,6 +521,7 @@ function draw() {
     S.view.draw(g, S.sim);
     S.view.hud(g, S.sim, S.code);
     if (S.mode === 'intro') {
+      for (const end = performance.now() + 7; performance.now() < end && !S.warm.next().done; );
       const m = MAPS.find((q) => q.id === S.party.map);
       if (S.t < 24) {
         g.save();

@@ -2,14 +2,16 @@
 import { R, art, big, circle, disc, hash, line, text, tw, rot } from './gfx.js';
 import { drawFighter, put, headIcon } from './actor.js';
 import { drawBack, drawStage, drawJesus, dove } from './stageart.js';
-import { drawItem, prop, CHUNK, arrow, RARE, ark } from './items.js';
+import { drawItem, prop, CHUNK, arrow, RARE, ark, weapon, wheel, GRIP } from './items.js';
 import { WEAPONS, PROPS, HP, DESCEND } from '../core/sim.js';
 import { byId } from '../core/roster.js';
-import { beast, OX, OY } from './rig.js';
+import { beast, sprite } from './rig.js';
+import { fightFrames } from './anims.js';
 import { sfx, say } from './audio.js';
 import { bolt } from './sigs.js';
 const W = 640,
   H = 360;
+const NOWHERE = { drawImage() {} };
 export const LABEL = {
   sword: 'SWORD',
   spear: 'SPEAR',
@@ -21,6 +23,40 @@ export const LABEL = {
   chariot: 'CHARIOT OF FIRE',
   ark: 'ARK OF THE COVENANT',
 };
+// Name tags. First in the list keeps its place, later ones step out of the way, so nobody's name
+// is hidden in a scrum and tags don't flicker between owners. Adds the clamped home spot as `to`.
+const TOP = 38; // clear of the HUD
+export function placeTags(tags) {
+  const done = [];
+  for (const t of tags) {
+    t.x = Math.max(t.w / 2 + 6, Math.min(W - 6 - t.w / 2, t.x));
+    t.y = t.to = Math.max(TOP, t.y);
+    const hit = () => done.find((q) => Math.abs(q.x - t.x) < (q.w + t.w) / 2 && Math.abs(q.y - t.y) < 12);
+    for (let q; (q = hit()) && t.y >= TOP; ) t.y = q.y - 12;
+    if (t.y < TOP) {
+      t.y = t.to;
+      for (let q; (q = hit()); ) t.y = q.y + 12;
+    }
+    done.push(t);
+  }
+}
+// Draws everything a match can need ahead of time, one piece per next(), so nothing stutters mid-fight.
+export function* prewarm(sim) {
+  const frames = fightFrames();
+  for (const [k, p] of frames) for (const f of sim.f) yield sprite(f.id, k, p);
+  const turn = function* (src, key, px, py) {
+    for (let i = 0; i < 32; i++) yield rot(NOWHERE, src, key, px, py, 0, 0, (i * Math.PI) / 16);
+  };
+  for (const T in GRIP) yield* turn(weapon(T), T + '1', ...GRIP[T]);
+  yield* turn(arrow(), 'arrow', 10, 3);
+  yield* turn(wheel(), 'wheel', 10, 10);
+  const kinds = sim.map === 'manger' ? ['horse', 'sheep', 'cow', 'donkey'] : ['horse'];
+  for (const k of kinds) for (let i = 0; i < 8; i++) yield beast(k, i);
+  for (const t of new Set(sim.props.map((p) => p.type))) {
+    const q = prop(t);
+    yield* turn(q, 'pr' + t, q.width / 2, q.height / 2);
+  }
+}
 export function createView({ quiet = false } = {}) {
   let ps = [],
     pops = [],
@@ -148,7 +184,7 @@ export function createView({ quiet = false } = {}) {
         break;
       case 'pickup':
         snd(e.rarity === 'common' ? 'pickup' : 'legend', 0.7);
-        pop(LABEL[e.type], e.x, e.y - 30, RARE[e.rarity], 55);
+        pop(LABEL[e.type], e.x, e.y - 46, RARE[e.rarity], 55);
         burst(e.x, e.y, 12, [RARE[e.rarity], '#fff'], 2.4, { g: 0 });
         if (e.type === 'chariot') {
           snd('fire', 1);
@@ -156,7 +192,7 @@ export function createView({ quiet = false } = {}) {
         }
         break;
       case 'longer':
-        pop(e.lv >= 6 ? 'MAX SWORD!' : 'LONGER SWORD!', e.x, e.y - 14, '#dfe7f4');
+        pop(e.lv >= 6 ? 'MAX SWORD!' : 'LONGER SWORD!', e.x, e.y - 30, '#dfe7f4');
         snd('slash', 0.6);
         break;
       case 'spent':
@@ -200,7 +236,7 @@ export function createView({ quiet = false } = {}) {
           e.stocks > 0 ? '#fff' : '#ff5a40',
           70,
         );
-        if (by) pop('KO!', by.x, by.y - 62, '#ffe14a', 50);
+        if (by) pop('KO!', by.x, by.y - 70, '#ffe14a', 50);
         break;
       }
       case 'heaven':
@@ -404,6 +440,22 @@ export function createView({ quiet = false } = {}) {
     }
     for (const it of sim.items) drawItem(g, it, c, RARE[WEAPONS[it.type].rarity]);
     if (!o.zoom) for (const f of sim.f) shadow(g, sim, f);
+    // knocked-out flash: behind the fighters, so it never hides the ones still fighting
+    for (const e of fx)
+      if (e.k === 'column') {
+        const u = 1 - e.t / 34;
+        g.save();
+        g.globalAlpha = u;
+        const ver = e.y >= H - 4;
+        for (const [k, col] of [
+          [1, e.col],
+          [0.5, '#fff'],
+        ]) {
+          if (ver) R(g, col, e.x - 22 * u * k, 0, 44 * u * k, H);
+          else R(g, col, 0, e.y - 40 * u * k, W, 44 * u * k);
+        }
+        g.restore();
+      }
     const order = [...sim.f].sort((a, b) => (a.st === 'play') - (b.st === 'play'));
     for (const f of order) {
       if (f.st === 'out' || (f.st === 'dead' && (f.how !== 'hp' || f.t > 70)) || (f.st === 'dying' && f.how === 'ark')) continue;
@@ -463,20 +515,7 @@ export function createView({ quiet = false } = {}) {
           disc(g, e.t < 8 ? '#fff' : '#cfc8dc', e.x + Math.cos(a) * d, e.y + Math.sin(a) * d * 0.7, Math.max(0, 5 - e.t / 3.4));
         }
       } else if (e.k === 'dove') dove(g, e.x, e.y, e.t);
-      else if (e.k === 'column') {
-        const u = 1 - e.t / 34;
-        g.save();
-        g.globalAlpha = u;
-        const ver = e.y >= H - 4;
-        for (const [k, col] of [
-          [1, e.col],
-          [0.5, '#fff'],
-        ]) {
-          if (ver) R(g, col, e.x - 22 * u * k, 0, 44 * u * k, H);
-          else R(g, col, 0, e.y - 40 * u * k, W, 44 * u * k);
-        }
-        g.restore();
-      } else if (e.k === 'smite') {
+      else if (e.k === 'smite') {
         const u = 1 - e.t / 60;
         if (e.t < 26) {
           for (let i = 0; i < 3; i++) bolt(g, e.x + (i - 1) * 8, -10, e.y, (e.t >> 1) + i * 9, 3);
@@ -513,27 +552,39 @@ export function createView({ quiet = false } = {}) {
       for (const f of order) if (f.st === 'play' && f !== o.star) drawFighter(g, f, c, { outline: byId[f.id].color });
       for (const it of sim.items) R(g, RARE[WEAPONS[it.type].rarity], it.x - 1, it.y - 12, 3, 3);
     }
-    if (!o.zoom)
-      for (const f of sim.f)
-        if (f.st === 'play' || f.st === 'descend') {
-          const y = f.y - 57 - (f.chariot ? 8 : 0),
-            col = byId[f.id].color;
-          if (y > -8) {
-            text(g, f.name, Math.max(tw(f.name) / 2 + 2, Math.min(W - 2 - tw(f.name) / 2, f.x)), y, col, 0.5);
-            if (f.st === 'play') {
-              R(g, '#12080f', f.x - 11, y + 8, 22, 4);
-              R(g, f.hp > 50 ? '#5dff5a' : f.hp > 25 ? '#ffd23f' : '#ff3a2a', f.x - 10, y + 9, (20 * f.hp) / HP, 2);
-            }
-          }
-          if (y <= 24 && f.y < -4) {
-            R(g, col, f.x - 3, 30, 7, 2);
-            R(g, col, f.x - 1, 28, 3, 2);
-          }
+    if (!o.zoom) {
+      const tags = sim.f
+        .filter((f) => f.st === 'play' || f.st === 'descend')
+        .map((f) => ({
+          f,
+          x: f.x,
+          y: f.st === 'descend' ? f.y + 5 : f.y - 57 - (f.chariot ? 8 : 0), // under the feet while coming down from heaven
+          w: tw(f.name) + 4,
+        }));
+      placeTags(tags);
+      // just arrived: a bouncing arrow so you can find yourself (drawn first, so it never covers a name)
+      const b = (sim.clock >> 3) & 1;
+      for (const { f, x, y } of tags)
+        if (f.inv > 0 && f.st === 'play') {
+          R(g, '#12080f', x - 5, y - 9 - b, 11, 3);
+          for (let i = 0; i < 5; i++) R(g, i ? byId[f.id].color : '#fff', x - 4 + i, y - 8 - b + i, 9 - i * 2, 1);
         }
+      for (const { f, x, y, to } of tags) {
+        const col = byId[f.id].color;
+        // moved aside: a thin line down to its owner
+        if (to - y > 6) R(g, col, f.x, y + 12, 1, to - y);
+        text(g, f.name, x, y, col, 0.5);
+        if (f.st === 'play') {
+          R(g, '#12080f', x - 11, y + 8, 22, 4);
+          R(g, f.hp > 50 ? '#5dff5a' : f.hp > 25 ? '#ffd23f' : '#ff3a2a', x - 10, y + 9, (20 * f.hp) / HP, 2);
+        }
+        if (f.y < -4) for (let i = 0; i < 4; i++) R(g, col, x - i, y - 5 + i - b, i * 2 + 1, 1); // above the screen
+      }
+    }
     for (const p of pops) {
       const u = 1 - p.life / p.max;
       const x = Math.max(tw(p.s) / 2 + 3, Math.min(W - 3 - tw(p.s) / 2, p.x));
-      if (p.life > 10 || p.life & 2) text(g, p.s, x, p.y - u * 16, p.col, 0.5);
+      if (p.life > 10 || p.life & 2) text(g, p.s, x, Math.max(TOP - 2, p.y - u * 16), p.col, 0.5);
     }
     g.restore();
     if (banner && !o.zoom) {

@@ -135,6 +135,19 @@ export function frameFor(f) {
     }
   }
 }
+// every pose a fighter can take in a match, as [cacheKey, pose], so they can be drawn ahead of time
+export function fightFrames() {
+  const m = new Map();
+  const add = (f) => {
+    const [k, p] = frameFor({ clock: 0, wind: 16, ...f });
+    if (!m.has(k)) m.set(k, p);
+  };
+  for (const clock of Array(36).keys()) for (const act of ['idle', 'run', 'descend']) for (const tired of [0, 1]) add({ act, clock, tired });
+  for (const act of ['punchF', 'punchB', 'swing', 'thrust', 'bow', 'slam', 'blow', 'ride', 'hurt', 'jump', 'fall', 'die'])
+    for (const air of [false, true]) for (let t = 0; t < 52; t++) add({ act, t, air });
+  for (let i = 0; i < 22; i++) add({ act: 'jump', t: 0, flip: 1 - i / 22 });
+  return [...m];
+}
 export const FLEX = {
   dbl: P({ lean: -4, bs: -96, be: -118, fs: 96, fe: 118, bh: -20, fh: 20, bulk: 1.14, chest: 1.12, mouth: 1 }),
   most: P({ lean: 26, head: -10, bs: -40, be: 118, fs: 34, fe: 74, bh: -22, fh: 26, bulk: 1.16, chest: 1.1, mouth: 1 }),

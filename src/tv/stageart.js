@@ -44,8 +44,19 @@ const animal = (g, k, ph, x, y, face, dim = 0) => {
   g.save();
   g.translate(Math.round(x), Math.round(y));
   if (face < 0) g.scale(-1, 1);
-  if (dim) g.filter = `brightness(${dim})`;
-  g.drawImage(s.c, -OX, -OY);
+  // darkened copy, made once: a live g.filter costs milliseconds a frame and Safari ignores it
+  const c = !dim
+    ? s.c
+    : once(`dim${k}${ph}|${dim}`, () =>
+        art(s.c.width, s.c.height, (q, w, h) => {
+          q.drawImage(s.c, 0, 0);
+          q.globalCompositeOperation = 'source-atop';
+          q.globalAlpha = 1 - dim;
+          q.fillStyle = '#000';
+          q.fillRect(0, 0, w, h);
+        }),
+      );
+  g.drawImage(c, -OX, -OY);
   g.restore();
 };
 const rock = (g, x, y, w, h, c, seed, top) => {
