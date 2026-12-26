@@ -136,8 +136,8 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   for (const [t, x, y] of S.props) addProp(t, x, y ?? S.floor[0].y);
   const back = []; // props waiting to come back
   let nextItem = 150;
-  let arks = [rand(1200, 2700)];
-  if (R() < 0.5) arks.push(arks[0] + rand(1500, 3000));
+  let arks = [rand(1080, 2100)]; // early enough that short matches still get one
+  if (R() < 0.5) arks.push(arks[0] + rand(1200, 2400));
   sim.hz.next = rand(780, 1200);
   if (!items) {
     nextItem = Infinity;
@@ -922,6 +922,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (!sim.over) stepItems(surf);
     stepShots();
   };
+  // The match is decided: lift the darkness and cancel a warning, so everyone can see who won.
   sim.remove = (pid) => {
     const f = sim.f.find((q) => q.pid === pid);
     if (!f || f.st === 'out') return;

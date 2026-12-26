@@ -62,6 +62,7 @@ export function createView({ quiet = false } = {}) {
     pops = [],
     fx = [],
     shake = 0,
+    base = 0, // extra scenery time, so the background stays alive while the match itself is paused
     banner = null,
     singing = false;
   const snd = quiet ? () => {} : sfx,
@@ -175,6 +176,7 @@ export function createView({ quiet = false } = {}) {
         if (e.type === 'ark') {
           snd('legend', 1);
           voice('ark', 1);
+          ban('DO NOT TOUCH THE ARK', ['#fff', '#fff2a0', '#ffcf45', '#ff8a1e'], 130);
         } else if (e.rarity === 'legendary') snd('legend', 0.8);
         break;
       case 'poof':
@@ -220,6 +222,7 @@ export function createView({ quiet = false } = {}) {
           snd('ark', 1);
           voice('smote', 1);
           fx.push({ k: 'smite', x: e.x, y: e.y, t: 0 });
+          ban('SMITTEN!', ['#fff', '#fff2a0', '#ffcf45', '#ff8a1e'], 90);
           shake = 12;
           burst(e.x, e.y - 20, 60, ['#fff', '#fff2a0', '#ffcf45'], 6);
         } else {
@@ -368,7 +371,7 @@ export function createView({ quiet = false } = {}) {
     g.restore();
   };
   function draw(g, sim, o = {}) {
-    const c = sim.clock;
+    const c = sim.clock + base;
     const sh = shake + sim.rumble;
     const sx = sh ? Math.round((Math.random() - 0.5) * sh * 2) : 0,
       sy = sh ? Math.round((Math.random() - 0.5) * sh * 2) : 0;
@@ -438,9 +441,9 @@ export function createView({ quiet = false } = {}) {
         z = PROPS[p.type];
       if (p.fly || p.rot) rot(g, q, 'pr' + p.type, q.width / 2, q.height / 2, p.x, p.y - z.h / 2, (p.rot * Math.PI) / 180);
       else {
-        const a = c - p.born;
+        const a = sim.clock - p.born;
         g.drawImage(q, Math.round(p.x - q.width / 2), Math.round(p.y - q.height + 1));
-        if (a < 4 && c > 10) disc(g, '#fff', p.x, p.y - 8, 8 - a);
+        if (a < 4 && sim.clock > 10) disc(g, '#fff', p.x, p.y - 8, 8 - a);
       }
     }
     for (const it of sim.items) drawItem(g, it, c, RARE[WEAPONS[it.type].rarity]);
@@ -467,7 +470,7 @@ export function createView({ quiet = false } = {}) {
       if (f.st === 'dead' && f.t > 50 && f.t & 2) continue;
       if (f.st === 'dying' && f.t > 60 && f.t & 2) continue;
       if (f === o.star) continue;
-      drawFighter(g, f, c);
+      drawFighter(g, f, c, { still: sim.clock < 60 });
     }
     if (sim.hz.kind === 'dark') {
       // drawn under shots, waves and sparks, so blows light up the dark
@@ -565,6 +568,12 @@ export function createView({ quiet = false } = {}) {
         g.restore();
       }
     }
+    if (!o.zoom && !sim.over)
+      for (const it of sim.items)
+        if (it.age > 12 && sim.f.some((f) => f.st === 'play' && Math.abs(it.x - f.x) < 18 && it.y > f.y - 34 && it.y < f.y + 12)) {
+          const s = LABEL[it.type] + (it.type === 'ark' ? '' : ': PRESS FIGHT');
+          text(g, s, Math.max(tw(s) / 2 + 3, Math.min(W - 3 - tw(s) / 2, it.x)), it.y + 5, RARE[WEAPONS[it.type].rarity], 0.5);
+        }
     if (!o.zoom) {
       const tags = sim.f
         .filter((f) => f.st === 'play' || f.st === 'descend')
@@ -675,5 +684,6 @@ export function createView({ quiet = false } = {}) {
       shake = Math.max(shake, v);
     },
     ban,
+    idle: () => base++,
   };
 }

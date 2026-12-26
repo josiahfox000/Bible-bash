@@ -259,6 +259,7 @@ function tick() {
     if (n !== S.count && n > 0 && n <= 5) au.sfx('tick', 1);
     S.count = n;
   } else if (S.mode === 'intro') {
+    S.view.idle();
     const n = Math.floor((S.t - 110) / 48);
     if (n !== S.cd && n >= 0) {
       S.cd = n;
@@ -312,9 +313,18 @@ function tick() {
       }
       w.x = Math.max(110, Math.min(530, w.x));
       S.sim.calm();
+      for (const f of S.sim.f) if (f !== w) f.st = 'out'; // no bodies lying in the winner's spotlight
+      w.chariot = 0;
       au.sfx('angels', 0.5);
       au.say(w.id, 4);
     } else {
+      // the world settles behind the winner, who stays exactly where they are
+      const w = S.sim.winner,
+        { x, y } = w;
+      S.sim.step({});
+      S.sim.drain();
+      w.x = x;
+      w.y = y;
       S.view.step(S.sim);
       au.sigSfx(S.sim.winner.id, S.t - 224);
       const L = 190 + SIGS[S.sim.winner.id].dur + 70;
@@ -567,8 +577,8 @@ function drawFinish() {
   R(g, '#ffcf45', 0, H - 54 * e, W, 1);
   R(g, '#ffcf45', 0, 34 * e, W, 1);
   if (u >= 1) {
-    text(g, 'LAST MAN STANDING', 320, 13, '#ffe14a', 0.5);
-    big(g, w.name, 320, H - 47, 3);
+    text(g, 'LAST DISCIPLE STANDING', 320, 13, '#ffe14a', 0.5);
+    big(g, w.name + ' WINS!', 320, H - 47, 3);
     text(g, `${byId[w.id].name} - ${byId[w.id].title}   KO${w.kos}`, 320, H - 13, byId[w.id].color, 0.5);
   }
   const L = 190 + SIGS[w.id].dur + 70;
@@ -609,6 +619,8 @@ function draw() {
         R(g, '#000', 0, 0, W, H);
         g.restore();
       }
+      text(g, 'STAND ON A WEAPON AND PRESS FIGHT TO GRAB IT', 320, 318, '#ffe14a', 0.5);
+      text(g, 'KNOCK EVERYONE OFF - 3 LIVES EACH - PRESS JUMP TWICE TO JUMP HIGHER', 320, 332, '#fff', 0.5);
       if (S.t < 108) {
         const x = S.t < 12 ? 320 - (12 - S.t) * 50 : S.t > 98 ? 320 + (S.t - 98) * 60 : 320;
         big(g, m.name, x, 110, 5);

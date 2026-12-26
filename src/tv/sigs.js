@@ -80,7 +80,7 @@ export const bolt = (g, x, y0, y1, seed, w = 3) => {
     y = y0;
   while (y < y1) {
     const ny = Math.min(y1, y + 14),
-      nx = ny >= y1 ? x : px + (hash(seed + ny) - 0.5) * 26;
+      nx = ny >= y1 ? x : px + ((x - px) * 14) / (y1 - y) + (hash(seed + ny) - 0.5) * 26;
     line(g, '#8fb8ff', px - 1, y, nx - 1, ny, w + 2);
     line(g, '#fff', px, y, nx, ny, w);
     px = nx;
@@ -352,7 +352,7 @@ export const SIGS = {
       [220, P({ ...FLEX.stand, scale: 0.7 })],
     ]),
     front: (g, x, y, t) => {
-      if (t > 100 && t < 170) text(g, 'THE MORE', x, y - 96, '#ffe14a', 0.5);
+      if (t > 100 && t < 170) text(g, 'THE MORE', x, y - 90, '#ffe14a', 0.5);
       if (t > 168 && t < 190)
         for (let i = 0; i < 10; i++)
           disc(g, '#fff', x + Math.cos(i) * (t - 164) * 1.8, y - 30 + Math.sin(i) * (t - 164), 5 - (t - 168) / 5);
@@ -361,6 +361,7 @@ export const SIGS = {
   },
   thad: {
     dur: 230,
+    dy: (t) => (t < 80 ? -7 : 0),
     frame: (t) => {
       if (t < 80) {
         const q = (t >> 2) % 10;
