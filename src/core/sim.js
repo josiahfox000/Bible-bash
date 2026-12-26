@@ -177,6 +177,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     f.shield = 0;
     f.chariot = 0;
     f.stun = 0;
+    f.dur = 0;
     f.wait = RESPAWN;
     f.act = 'die';
     f.t = 0;
@@ -237,6 +238,8 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       f.vy = -(k * up + 0.9);
       f.ground = false;
       f.stun = Math.round(8 + k * 2.8);
+      // knocked out of a jawbone swing that was already landing: that swing still counts
+      if (f.dur > 0 && f.wk === 'jawbone' && f.t >= f.wind && f.t < f.wind + WEAPONS.jawbone.active) use(f);
       f.act = 'hurt';
       f.t = 0;
       f.dur = 0;
@@ -263,6 +266,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     p.vr = dir * pow * 4;
     p.fly = 60;
     p.by = by;
+    p.hits = null;
     p.ground = false;
     if (p.hp <= 0) breakProp(p);
     else emit('thud', { x: p.x, y: p.y - 10 });
@@ -342,8 +346,9 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
         it.y > 0 &&
         Math.abs(it.x - f.x) < 18 &&
         it.y > f.y - 34 &&
-        it.y < f.y + 12 &&
+        it.y < f.y + (f.ground ? 26 : 12) && // reach down past a table or crate you stand on
         it.age > 12 &&
+        !(sim.over && it.type === 'ark') &&
         (!best || Math.abs(it.x - f.x) < Math.abs(best.x - f.x))
       )
         best = it;
@@ -373,17 +378,18 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (f.wk === 'jawbone' && t === w.wind + w.active) use(f);
     if (t === w.wind) {
       if (f.wk === 'bow') {
-        sim.shots.push({ id: sim.nid++, x: f.x + f.face * 14, y: f.y - 27, vx: f.face * 8.2, vy: -0.35, by: f, life: 90 });
+        sim.shots.push({ id: sim.nid++, x: f.x + f.face * 14, px: f.x + f.face * 9, y: f.y - 27, vx: f.face * 8.2, vy: -0.35, by: f, life: 90 });
         emit('shoot', { x: f.x, y: f.y - 27 });
         use(f);
       }
       if (f.wk === 'trumpet') {
-        sim.rings.push({ x: f.x + f.face * 8, y: f.y - 26, r: 6, by: f, hit: new Set([f]) });
+        sim.rings.push({ x: f.x + f.face * 8, ox: f.x, d: f.face, y: f.y - 26, r: 6, by: f, hit: new Set([f]) });
         emit('trumpet', { x: f.x + f.face * 16, y: f.y - 30 });
         use(f);
       }
       if (f.wk === 'staff') {
-        for (const d of [-1, 1]) sim.waves.push({ x: f.x + d * 14, y: f.y, d, t: 0, by: f, hit: new Set([f]) });
+        const once = new Set([f]); // shared, so nobody is caught by both walls
+        for (const d of [-1, 1]) sim.waves.push({ x: f.x + d * 12, y: f.y, d, t: 0, by: f, hit: once });
         emit('water', { x: f.x, y: f.y });
         use(f);
       }
@@ -475,7 +481,11 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
             f.cd[o.pid] = sim.clock + 32;
         }
       for (const p of [...sim.props])
-        if (Math.abs(p.x - f.x) < 26 && Math.abs(p.y - f.y) < 26 && !p.fly) hitProp(p, f.face, 7, f);
+        if (Math.abs(p.x - f.x) < 26 && Math.abs(p.y - f.y) < 26 && !p.fly) {
+          const k = 'p' + p.id;
+          if (!(f.cd[k] > sim.clock)) hitProp(p, f.face, 7, f);
+          f.cd[k] = sim.clock + 10;
+        }
       if (!f.chariot) {
         f.act = 'idle';
         f.vx *= 0.3;
@@ -602,7 +612,6 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
                   kb: big ? 9.5 : 3.6,
                   dir: Math.sign(p.vx) || 1,
                   by: p.by,
-                  srcX: p.x - p.vx * 4,
                   kind: 'thudhit',
                   heavy: big,
                 }) &&
@@ -649,12 +658,17 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   }
   function stepItems(surf) {
     const spots = () => {
-      const s = [...sim.floor.filter((q) => !q.gone), ...sim.plats];
+      const s = [...sim.floor.filter((q) => !q.gone && !(sim.hz.kind === 'quake' && sim.hz.segs.includes(q))), ...sim.plats];
       const q = s[Math.floor(R() * s.length)];
       return [rand(q.x + 14, q.x + q.w - 14), q.y];
     };
     const put = (type) => {
-      const [x, y] = spots();
+      // leave room around other items, so FIGHT never grabs the ark by surprise
+      let x, y;
+      for (let i = 0; i < 20; i++) {
+        [x, y] = spots();
+        if (!sim.items.some((q) => Math.abs(q.x - x) < 36 && Math.abs(q.y - y) < 40)) break;
+      }
       sim.items.push({ id: sim.nid++, type, x, y, vy: 0, age: 0, life: type === 'ark' ? 900 : 1300 });
       emit('spawn', { x, y: y - 12, type, rarity: WEAPONS[type].rarity });
     };
@@ -699,13 +713,18 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   }
   function stepShots() {
     for (const s of [...sim.shots]) {
+      const d = Math.sign(s.vx),
+        from = s.px ?? s.x; // the first step sweeps out from the bow, so point blank hits
+      s.px = null;
       s.x += s.vx;
       s.vy += 0.028;
       s.y += s.vy;
       let gone = --s.life <= 0 || s.x < -20 || s.x > W + 20;
-      for (const o of sim.f)
-        if (!gone && o !== s.by && playing(o) && Math.abs(o.x - s.x) < 11 && s.y > o.y - 43 && s.y < o.y) {
-          if (hit(o, { dmg: 8, kb: 3.2, dir: Math.sign(s.vx), by: s.by, srcX: s.x - s.vx * 2, kind: 'slash' })) gone = true;
+      const x0 = Math.min(from, s.x) - 11,
+        x1 = Math.max(from, s.x) + 11;
+      for (const o of [...sim.f].sort((a, b) => (a.x - b.x) * d))
+        if (!gone && o !== s.by && playing(o) && o.x > x0 && o.x < x1 && s.y > o.y - 43 && s.y < o.y) {
+          if (hit(o, { dmg: 8, kb: 3.2, dir: d, by: s.by, kind: 'slash' })) gone = true;
         }
       for (const p of [...sim.props])
         if (!gone && Math.abs(p.x - s.x) < PROPS[p.type].r && s.y > p.y - PROPS[p.type].h && s.y < p.y) {
@@ -738,13 +757,13 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
           d = Math.hypot(dx, dy);
         if (!r.hit.has(o) && d < r.r + 10) {
           r.hit.add(o);
-          hit(o, { dmg: 5, kb: 6.6, dir: Math.sign(dx) || 1, up: 0.5, by: r.by, srcX: r.x, kind: 'blast' });
+          hit(o, { dmg: 5, kb: 6.6, dir: Math.sign(o.x - r.ox) || r.d, up: 0.5, by: r.by, kind: 'blast' });
         }
       }
       for (const p of [...sim.props])
         if (!r.hit.has(p) && Math.hypot(p.x - r.x, p.y - 8 - r.y) < r.r + 6) {
           r.hit.add(p);
-          hitProp(p, Math.sign(p.x - r.x) || 1, 5, r.by);
+          hitProp(p, Math.sign(p.x - r.ox) || r.d, 5, r.by);
         }
       if (r.r > 104) sim.rings.splice(sim.rings.indexOf(r), 1);
     }
