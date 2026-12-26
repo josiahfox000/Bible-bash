@@ -5,7 +5,10 @@ export const MIN = 2,
   COUNT = 3500,
   VOTE_MS = 25000,
   DROP_MS = 6000,
-  FORGET_MS = 20000;
+  FORGET_MS = 20000,
+  IDLE_MS = 30000, // someone not ready who has touched nothing for this long stops holding up a vote
+  AUTO_MS = 60000, // lobby: with 2+ ready and nobody touching anything for this long, start without the rest
+  SWAP_MS = 15000; // changing disciple during a vote buys at least this long, once per vote
 export const cleanName = (s) =>
   String(s || '')
     .toUpperCase()
@@ -16,7 +19,7 @@ export const cleanName = (s) =>
     .slice(0, 8);
 export function createParty(random = Math.random) {
   const P = new Map();
-  const p = { phase: 'lobby', players: P, startAt: 0, voteEnds: 0, closeAt: 0, map: null, match: [], ev: [] };
+  const p = { phase: 'lobby', players: P, startAt: 0, autoAt: 0, voteEnds: 0, closeAt: 0, map: null, match: [], ev: [] };
   const emit = (t, o = {}) => p.ev.push({ t, ...o });
   const all = () => [...P.values()];
   const live = () => all().filter((q) => q.on);
@@ -32,24 +35,26 @@ export function createParty(random = Math.random) {
       let name = cleanName(m.name) || 'PLAYER';
       if (!q) {
         if (P.size >= MAX) {
-          const gone = all().find((x) => !x.on);
+          const gone = all().find((x) => !x.on && now - x.off > 2500 && !inMatch(x.pid));
           if (!gone) return;
           P.delete(gone.pid);
         }
-        q = { pid, name, pick: null, ready: false, vote: null, on: true, off: 0 };
+        q = { pid, name, pick: null, ready: false, vote: null, on: true, off: 0, act: now };
         P.set(pid, q);
         emit('join', { pid });
       }
       const dup = (n) => all().some((x) => x !== q && x.name === n);
       if (dup(name)) {
         let i = 2;
-        while (dup(name.slice(0, 7) + i)) i++;
-        name = name.slice(0, 7) + i;
+        const nth = () => name.slice(0, 8 - String(i).length) + i;
+        while (dup(nth())) i++;
+        name = nth();
       }
       q.name = name;
       return;
     }
     if (!q) return;
+    q.act = now;
     if (inMatch(pid)) return;
     if (m.t === 'pick' && !q.ready && IDS.includes(m.id) && !taken(m.id, q)) {
       if (q.pick !== m.id) {
@@ -67,6 +72,10 @@ export function createParty(random = Math.random) {
     } else if (m.t === 'swap' && p.phase !== 'fight') {
       q.ready = false;
       q.vote = null;
+      if (p.voteEnds && !q.more) {
+        q.more = true;
+        p.voteEnds = Math.max(p.voteEnds, now + SWAP_MS);
+      }
       emit('unready', { pid });
     } else if (m.t === 'leave') {
       P.delete(pid);
@@ -77,18 +86,42 @@ export function createParty(random = Math.random) {
     if (!q || q.on === on) return;
     q.on = on;
     q.off = on ? 0 : now;
+    if (on) q.act = now;
+  };
+  // fell asleep mid-match: they have to ready up again before the next one waits for them
+  p.bench = (pid) => {
+    const q = P.get(pid);
+    if (q) q.ready = false;
+  };
+  // the laptop was reloaded: remember who had whom. Anyone who doesn't come back is forgotten as usual
+  p.restore = (list, now) => {
+    for (const { pid, name, pick } of list)
+      if (P.size < MAX && !P.has(pid))
+        P.set(pid, {
+          pid,
+          name: cleanName(name) || 'PLAYER',
+          pick: IDS.includes(pick) && !taken(pick) ? pick : null,
+          ready: false,
+          vote: null,
+          on: false,
+          off: now,
+          act: now,
+        });
   };
   p.goVote = () => {
     p.phase = 'vote';
     p.map = null;
-    p.voteEnds = p.closeAt = p.startAt = 0;
+    p.voteEnds = p.closeAt = p.startAt = p.autoAt = 0;
     p.match = [];
-    for (const q of all()) q.vote = null;
+    for (const q of all()) {
+      q.vote = null;
+      q.more = false;
+    }
     emit('phase', { phase: 'vote' });
   };
   p.goLobby = () => {
     p.phase = 'lobby';
-    p.startAt = 0;
+    p.startAt = p.voteEnds = p.closeAt = 0;
     p.match = [];
     for (const q of all()) {
       q.ready = false;
@@ -137,10 +170,12 @@ export function createParty(random = Math.random) {
       const go = S.length >= MIN && S.length === L.length;
       if (go && !p.startAt) p.startAt = now + COUNT;
       if (!go) p.startAt = 0;
-      if (p.startAt && now >= p.startAt) p.goVote();
+      p.autoAt = S.length >= MIN && !go ? Math.max(...L.map((q) => q.act)) + AUTO_MS : 0;
+      if ((p.startAt && now >= p.startAt) || (p.autoAt && now >= p.autoAt)) p.goVote();
     } else if (p.phase === 'vote') {
-      if (L.length < MIN) return p.goLobby();
-      const done = S.length >= MIN && S.length === L.length && S.every((q) => q.vote);
+      if (all().filter((q) => q.on || now - q.off < DROP_MS).length < MIN) return p.goLobby();
+      const awake = L.filter((q) => q.ready || now - q.act < IDLE_MS);
+      const done = S.length >= MIN && S.length === awake.length && S.every((q) => q.vote);
       if (done && !p.closeAt) p.closeAt = now + 1600;
       if (!done) p.closeAt = 0;
       if (p.closeAt && now >= p.closeAt) return fight();
