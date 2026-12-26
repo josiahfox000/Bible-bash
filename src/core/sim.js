@@ -126,6 +126,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     sp: 0, // special bar, 0..1
     ls: null,
     bufS: 0,
+    water: null, // the surface Peter is walking on
   });
   players.forEach((p, i) => {
     const x = n === 1 ? 320 : 110 + (420 * i) / (n - 1);
@@ -909,6 +910,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     sim.beasts.length = sim.lions.length = 0;
     sim.boss = null;
     sim.fx.length = 0;
+    for (const f of sim.f) f.water = null;
     if (sim.shocks) sim.shocks.length = 0;
     sim.sea = sim.water = 0;
     sim.mixed = false;
@@ -1015,7 +1017,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
 
   const more = moreHazards(sim, { hit, emit, R, playing, done });
   const stepWaves = team && createWaves(sim, { hit, emit, R, playing, fighter, hitProp, breakProp, end });
-  const stepSpecials = createSpecials(sim, { hit, emit, playing, hitProp, bopLion, land, PROPS });
+  const stepSpecials = createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS });
   const NONE = { x: 0, d: 0, j: 0, a: 0 };
   sim.step = (inputs) => {
     if (sim.freeze > 0) {
@@ -1028,7 +1030,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     const surf = surfaces(); // after the hazard, so a slab that just came back can be stood on
     for (const f of sim.f) {
       const inp = inputs[f.pid] || f.brain?.(sim) || (f.lj === null ? NONE : { x: 0, d: 0, j: f.lj, a: f.la });
-      stepFighter(f, sim.mixed ? { ...inp, x: -inp.x } : inp, surf);
+      stepFighter(f, sim.mixed ? { ...inp, x: -inp.x } : inp, f.water ? [...surf, f.water] : surf);
     }
     stepProps(surf);
     if (!sim.over) stepItems(surf);

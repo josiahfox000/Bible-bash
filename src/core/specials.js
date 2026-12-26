@@ -1,10 +1,10 @@
 // The twelve specials: how the bar fills and what each move does. Pure logic; the drawing is in src/tv/specials.js.
-import { W } from './stages.js';
+import { W, H } from './stages.js';
 export const FULL = 120, // damage dealt that fills the bar on its own
   ALIVE = 3000; // steps alive (50 s) that fill it on their own
 // dur: how long the caster is busy (and can't be hurt)
 export const SPECIALS = {
-  peter: { name: 'ON THIS ROCK!', dur: 56 },
+  peter: { name: 'WALK ON WATER!', dur: 40 },
   andrew: { name: 'FISHER OF MEN!', dur: 70 },
   james: { name: 'SON OF THUNDER!', dur: 60 },
   john: { name: 'EAGLE WINGS!', dur: 50 },
@@ -17,7 +17,10 @@ export const SPECIALS = {
   simon: { name: 'ZEAL!', dur: 400 }, // ends itself after two passes
   judas: { name: 'BETRAYED WITH A KISS!', dur: 40 },
 };
-export function createSpecials(sim, { hit, emit, playing, hitProp, bopLion, land, PROPS }) {
+// Peter's flood: how long it rises, stays and drains, where the surface stops, and what it costs to be under it.
+// Standing on the floor from start to finish takes about 80 of 100 health; a high platform goes under later.
+export const FLOOD = { rise: 60, hold: 190, drain: 60, top: 92, every: 15, dmg: 4.6 };
+export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS }) {
   const fx = (sim.fx = []); // everything a special has put into the world
   const floorY = sim.floor[0].y,
     L = () => sim.floor[0].x,
@@ -79,10 +82,10 @@ export function createSpecials(sim, { hit, emit, playing, hitProp, bopLion, land
   // ---------- while the caster is busy. Returns true when the move sets its own speed.
   const CAST = {
     peter(f, t) {
-      if (t !== 20) return;
-      const o = nearest(f, f.x + f.face * 70, f.y);
-      const x = o && Math.abs(o.x - f.x) < 230 ? o.x : f.x + f.face * 70;
-      add('rock', f, { x: Math.max(20, Math.min(W - 20, x)), y: -50, vy: 2, tgt: o && !o.boss ? o : null });
+      if (t === 10) {
+        add('flood', f, { y: H + 6 });
+        boom('flood', f.x, floorY);
+      }
     },
     andrew(f, t) {
       if (t === 16) add('net', f, { x: f.x, y: f.y, d: f.face, r: 0, got: [] });
@@ -217,18 +220,57 @@ export function createSpecials(sim, { hit, emit, playing, hitProp, bopLion, land
 
   // ---------- things in flight. Return true when finished.
   const STEP = {
-    rock(e) {
-      if (e.down) return ++e.down > 46;
-      if (e.tgt && playing(e.tgt) && e.y < 90) e.x += Math.max(-2.2, Math.min(2.2, e.tgt.x - e.x));
-      e.vy += 0.55;
-      e.y += e.vy;
-      area(e, e.x - 30, e.x + 30, e.y - 50, e.y, { dmg: 34, kb: 6.6, up: 0.8, heavy: true, srcX: e.x });
-      if (e.y >= floorY) {
-        e.y = floorY;
-        e.down = 1;
-        area(e, e.x - 78, e.x + 78, floorY - 26, floorY + 4, { dmg: 14, kb: 5, up: 1.3, srcX: e.x });
-        boom('rock', e.x, e.y);
+    flood(e, surf) {
+      const f = e.by,
+        { rise, hold, drain, top } = FLOOD;
+      if ((!playing(f) || sim.over) && e.t < rise + hold) e.t = rise + hold; // no Peter, no flood
+      const out = e.t - rise - hold,
+        u = out > 0 ? Math.max(0, 1 - out / drain) : Math.min(1, e.t / rise),
+        was = e.y;
+      // stopped early, it drains from wherever it had got to
+      e.y = out > 0 ? Math.max(e.y, H + 6 - (H + 6 - top) * u) : H + 6 - (H + 6 - top) * u;
+      if (playing(f)) {
+        // he bobs up to the surface and it holds him like solid ground
+        f.water = { x: -200, w: W + 400, y: e.y, solid: 1 };
+        if (f.y > e.y) {
+          f.y = Math.max(e.y, f.y - 9);
+          f.vy = 0;
+          f.jumps = 0;
+        } else if (f.ground && Math.abs(f.y - was) < 1) {
+          const s = surf.filter((q) => f.x > q.x && f.x < q.x + q.w && q.y >= f.y && q.y < e.y)[0];
+          f.y = s ? s.y : e.y; // going down with it, until there is something to step onto
+        }
+        f.x = Math.max(20, Math.min(W - 20, f.x));
+        if (out > 0) f.x += Math.max(0, Math.min(5, L() + 20 - f.x)) - Math.max(0, Math.min(5, f.x - Rt() + 20));
       }
+      for (const o of [...sim.f]) {
+        if (!enemy(f, o) || o.y - 20 < e.y) continue;
+        // swimming: slow, floaty, a fresh stroke every so often, and no way up to the air
+        o.vx *= 0.94;
+        o.vy = Math.min(1.7, o.vy * 0.97 - (o.ground ? 0 : 0.19));
+        if (e.t % 22 === 0) o.jumps = Math.min(o.jumps, 1);
+        if (o.y < e.y + 46) {
+          o.y = Math.min(o.y + 4, e.y + 46);
+          o.vy = Math.max(0, o.vy);
+        }
+        if (e.t % FLOOD.every || o.inv > 0 || o.y - 34 < e.y) continue;
+        o.hp = Math.max(0, o.hp - FLOOD.dmg);
+        o.flash = 4;
+        o.last = { pid: f.pid, at: sim.clock };
+        f.dealt += FLOOD.dmg;
+        boom('drown', o.x, o.y - 38);
+        if (o.hp <= 0) lose(o, 'hp');
+      }
+      const b = sim.boss;
+      if (b && e.t % 30 === 0 && b.y - 60 > e.y) sim.hurtBoss(6, f, Math.sign(b.x - f.x) || 1, b.y - 90, true);
+      for (const l of sim.lions)
+        if (!e.hit.has(l) && l.y - 20 > e.y) {
+          e.hit.add(l);
+          bopLion(l, Math.sign(l.x - W / 2) || 1);
+        }
+      if (out < drain) return false;
+      f.water = null;
+      return true;
     },
     net(e) {
       const f = e.by,

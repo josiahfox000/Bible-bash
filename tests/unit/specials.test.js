@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSim } from '../../src/core/sim.js';
-import { SPECIALS, FULL, ALIVE } from '../../src/core/specials.js';
+import { SPECIALS, FULL, ALIVE, FLOOD } from '../../src/core/specials.js';
 import { createBot } from '../../src/core/bot.js';
 import { existsSync } from 'node:fs';
 import { IDS, MAPS } from '../../src/core/roster.js';
@@ -132,4 +132,59 @@ test('CPUs use their specials, and full matches end cleanly on every map', () =>
 
 test('the announcer has a line for every special', () => {
   for (const id of IDS) assert.ok(existsSync(new URL(`../../web/audio/v_sp_${id}.mp3`, import.meta.url)), id);
+});
+
+test("Peter's flood: he walks on top, everyone else is under it, full health just survives and hurt people drown", () => {
+  for (const { id: map } of MAPS) {
+    const s = mk(['peter', 'john', 'andrew', 'james'], { map });
+    s.step({});
+    const [p, full, hurt, fresh] = s.f;
+    s.f.forEach((f, i) => Object.assign(f, { x: [320, 150, 480, 230][i], inv: 0 }));
+    hurt.hp = 45;
+    hurt.stocks = 1;
+    fresh.inv = 1e9;
+    p.sp = 1;
+    let on = 0,
+      x0 = 0;
+    const far = FLOOD.rise + FLOOD.hold + FLOOD.drain + 60;
+    for (let i = 0; i < far + 30; i++) {
+      // Peter walks right while john keeps trying to swim up to him
+      s.step({ peter: { ...N, s: 1, x: on > 20 && on < 60 ? 1 : 0 }, john: { ...N, j: i >> 3 } });
+      const e = s.fx.find((q) => q.k === 'flood');
+      if (!e) continue;
+      if (e.t > FLOOD.rise + 5 && e.t < FLOOD.rise + FLOOD.hold) {
+        if (!on) x0 = p.x;
+        on++;
+        assert.ok(Math.abs(p.y - e.y) < 1.5 && p.ground, `${map} on the surface`);
+        assert.ok(['idle', 'run'].includes(p.act), p.act);
+        assert.ok(full.y - 34 > e.y, `${map} john stays under`);
+      }
+    }
+    assert.ok(on > 150 && p.x > x0 + 50, `${map} he walked`);
+    assert.equal(p.hp, 100);
+    assert.equal(p.stocks, 3);
+    assert.equal(p.water, null);
+    assert.ok(full.stocks === 3 && full.hp > 5 && full.hp < 45, `${map} ${full.hp}`);
+    assert.equal(hurt.st, 'out');
+    assert.equal(p.kos, 1);
+    assert.equal(fresh.hp, 100, 'just back from heaven');
+  }
+});
+test('the water goes away if Peter does, and leaves him on solid ground if he wandered off the side', () => {
+  const s = mk(['peter', 'john', 'andrew']);
+  s.step({});
+  s.f[0].sp = 1;
+  for (let i = 0; i < 160; i++) s.step({ peter: { ...N, s: 1 } });
+  s.remove('peter');
+  for (let i = 0; i < FLOOD.drain + 2; i++) s.step({});
+  assert.equal(s.fx.length, 0);
+  for (const x of [-1, 1]) {
+    const q = mk(['peter', 'john']);
+    q.step({});
+    q.f[0].sp = 1;
+    q.f[1].inv = 1e9;
+    for (let i = 0; i < 420; i++) q.step({ peter: { ...N, s: 1, x: i < 290 ? x : 0 } });
+    assert.equal(q.f[0].stocks, 3);
+    assert.ok(q.f[0].ground && q.f[0].y <= 294);
+  }
 });

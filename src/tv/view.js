@@ -106,11 +106,26 @@ export function createView({ quiet = false } = {}) {
     RED = ['#ffb0a0', '#ff5a40', '#d02a22'];
   const DUST = ['#d8c8a8', '#8a6a4a', '#fff'];
   const STEPS = {
-    rock(e) {
-      snd('slab', 1);
-      shake = 16;
-      burst(e.x, e.y - 4, 44, [...DUST, '#6f6680', '#9a90aa'], 6, { up: 3, s: 3 });
-      fx.push({ k: 'ring', x: e.x, y: e.y, t: 0, r: 110, col: '#fff', flat: 1 });
+    flood(e) {
+      snd('quake', 0.8);
+      snd('water', 1);
+      shake = 10;
+      for (let i = 0; i < 40; i++)
+        part(Math.random() * W, H - 4, 0, -4 - Math.random() * 6, 50, ['#bfeaff', '#fff', '#3f8fe8'][i % 3], 3, 0.16);
+    },
+    drown(e) {
+      for (let i = 0; i < 4; i++)
+        part(
+          e.x + (Math.random() - 0.5) * 8,
+          e.y,
+          (Math.random() - 0.5) * 0.6,
+          -0.8 - Math.random(),
+          34,
+          i & 1 ? '#fff' : '#bfeaff',
+          2,
+          -0.02,
+        );
+      if (Math.random() < 0.3) snd('gulp', 0.25);
     },
     caught() {
       snd('water', 0.6);

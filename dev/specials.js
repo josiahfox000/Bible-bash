@@ -4,7 +4,7 @@ import { createView } from '../src/tv/view.js';
 import { IDS } from '../src/core/roster.js';
 const c = document.getElementById('c'),
   AT = {
-    peter: [22, 40],
+    peter: [44, 140],
     andrew: [32, 58],
     james: [44, 70],
     john: [40, 62],

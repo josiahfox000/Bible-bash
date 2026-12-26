@@ -12,10 +12,10 @@ const GLARE = P({ lean: 12, head: 4, fs: 120, fe: 112, bs: -40, be: 70, bh: -26,
 const POSES = {
   peter: [
     [0, COIL],
-    [12, UP],
-    [30, { ...UP, y: -2 }],
-    [38, P({ lean: 34, head: 10, bs: 60, be: 6, fs: 66, fe: 4, bh: -34, bk: 20, fh: 50, fk: 60, mouth: 2, eyes: 2 })],
-    [56, P({ lean: 26, bs: 50, be: 10, fs: 56, fe: 8, bh: -30, bk: 16, fh: 44, fk: 50, mouth: 1 })],
+    [9, P({ lean: 24, bs: 30, be: 10, fs: 36, fe: 8, bh: -26, bk: 40, fh: 44, fk: 60, mouth: 1 })],
+    [18, P({ lean: -4, head: -10, bs: 100, be: 10, fs: 104, fe: 6, bh: -18, fh: 20, mouth: 1, eyes: 2 })],
+    [27, P({ lean: -8, head: -18, bs: 160, be: 6, fs: 166, fe: 4, bh: -18, fh: 20, mouth: 2, eyes: 2 })],
+    [40, P({ lean: -6, head: -14, bs: 156, be: 8, fs: 162, fe: 6, bh: -18, fh: 20, mouth: 2, eyes: 2 })],
   ],
   andrew: [
     [0, P({ lean: -14, bs: -70, be: 20, fs: -110, fe: 30, bh: -16, fh: 34 })],
@@ -124,19 +124,6 @@ export const specialFrames = (id) => {
 // ---------- sprites
 const M = {},
   m = (k, f) => (M[k] ||= f());
-const rock = () =>
-  m('rock', () =>
-    outlined(72, 60, (g) => {
-      disc(g, '#4a4258', 36, 32, 32, 25);
-      disc(g, '#6f6680', 33, 28, 28, 21);
-      disc(g, '#9a90aa', 28, 22, 19, 13);
-      disc(g, '#c8c0d4', 23, 17, 10, 6);
-      for (let i = 0; i < 30; i++) R(g, i & 1 ? '#3a3248' : '#847a96', 10 + hash(i) * 50, 14 + hash(i + 40) * 34, 3, 2);
-      line(g, '#2c2438', 40, 12, 46, 26, 2);
-      line(g, '#2c2438', 46, 26, 40, 38, 2);
-      line(g, '#2c2438', 46, 26, 58, 32, 2);
-    }),
-  );
 const eagle = (up) =>
   m('eagle' + up, () =>
     outlined(120, 84, (g) => {
@@ -243,8 +230,7 @@ const coin = (g, x, y, i) => {
   R(g, '#fff', x - w / 2, y - 3, 1, 4);
 };
 export function* specialSprites() {
-  for (const f of [rock, fig, () => eagle(0), () => eagle(1), () => grub(0), () => grub(1), () => lips(0), () => lips(1)])
-    yield f();
+  for (const f of [fig, () => eagle(0), () => eagle(1), () => grub(0), () => grub(1), () => lips(0), () => lips(1)]) yield f();
 }
 // ---------- things in the world
 const flip = (g, c, x, y, d, ox, oy) => {
@@ -255,20 +241,55 @@ const flip = (g, c, x, y, d, ox, oy) => {
   g.restore();
 };
 const DRAW = {
-  rock(g, e, c, floor) {
-    if (!e.down) {
-      // its shadow, growing: get out of there
-      g.save();
-      g.globalAlpha = 0.5;
-      const u = Math.max(0.2, Math.min(1, (e.y + 60) / 340));
-      disc(g, '#05020a', e.x, floor + 2, 40 * u, 5 * u);
-      g.restore();
-    }
-    const u = e.down ? Math.max(0, (e.down - 34) / 12) : 0;
+  flood(g, e, c) {
+    const top = (x) => e.y + Math.sin(x * 0.045 + c * 0.09) * 2.4 + Math.sin(x * 0.11 - c * 0.06) * 1.4;
     g.save();
-    g.globalAlpha = 1 - u;
-    g.drawImage(rock(), Math.round(e.x - 37), Math.round(e.y - 56 + u * 10));
-    if (!e.down) for (let i = 0; i < 5; i++) R(g, '#fff', e.x - 28 + i * 14, e.y - 90 - hash(i + c) * 30, 1, 26);
+    g.beginPath();
+    g.rect(0, 34, W, H);
+    g.clip();
+    g.globalAlpha = 0.5;
+    R(g, '#0f4f9c', 0, e.y + 4, W, H);
+    g.globalAlpha = 0.28;
+    R(g, '#062a66', 0, Math.max(e.y + 4, 210), W, H);
+    // light coming down through it
+    g.globalAlpha = 0.09;
+    g.fillStyle = '#d8f8ff';
+    for (let i = 0; i < 7; i++) {
+      const x = i * 104 + Math.sin(c * 0.015 + i) * 22;
+      g.beginPath();
+      g.moveTo(x, e.y + 5);
+      g.lineTo(x + 26, e.y + 5);
+      g.lineTo(x - 34, H);
+      g.lineTo(x - 96, H);
+      g.fill();
+    }
+    g.globalAlpha = 0.7;
+    for (let i = 0; i < 34; i++) {
+      const y = H - ((c * (0.7 + hash(i)) + hash(i + 5) * 400) % 400);
+      if (y > e.y + 8) R(g, '#bfeaff', hash(i + 11) * W + Math.sin(c * 0.08 + i) * 4, y, 1 + (i % 3), 1 + (i % 3));
+    }
+    g.globalAlpha = 1;
+    for (let i = 0; i < 6; i++) {
+      // passing fish
+      const d = i & 1 ? 1 : -1,
+        x = ((hash(i) * 760 + c * (1 + hash(i + 2))) % 760) - 60,
+        y = 130 + hash(i + 8) * 190;
+      if (y > e.y + 16) flip(g, grub(1), d > 0 ? x : W - x, y + Math.sin(c * 0.07 + i) * 5, d, 9, 5);
+    }
+    for (let x = 0; x < W; x += 2) {
+      const y = top(x);
+      R(g, '#2f7fd8', x, y, 2, 7);
+      R(g, '#8fdcff', x, y, 2, 3);
+      R(g, '#fff', x, y - 1, 2, hash((x >> 3) + (c >> 4)) > 0.55 ? 2 : 1);
+    }
+    // ripples spreading from his feet
+    const f = e.by;
+    if (f.st === 'play' && Math.abs(f.y - e.y) < 3)
+      for (let k = 0; k < 3; k++) {
+        const r = 6 + ((c * 0.7 + k * 9) % 27);
+        R(g, '#fff', f.x - r - 4, e.y + 2 + k, 7, 1);
+        R(g, '#fff', f.x + r - 3, e.y + 2 + k, 7, 1);
+      }
     g.restore();
   },
   net(g, e, c) {
@@ -374,8 +395,7 @@ const DRAW = {
   },
 };
 export function drawSpecials(g, sim, c) {
-  const floor = sim.floor[0].y;
-  for (const e of sim.fx) DRAW[e.k](g, e, c, floor);
+  for (const e of sim.fx) DRAW[e.k](g, e, c);
   for (const f of sim.f) {
     if (f.act !== 'special' || f.st !== 'play') continue;
     if (f.id === 'thad' && f.t > 12 && f.t < 106) {
@@ -460,7 +480,7 @@ export function drawSplash(g, e) {
   }
   g.globalAlpha = 1;
   // crouchers and chargers sit up for their portrait
-  const s = /bart|simon/.test(e.id) ? sprite(e.id, 'spx', GLARE) : sprite(e.id, ...specialFrame(e.id, 21)),
+  const s = /peter|bart|simon/.test(e.id) ? sprite(e.id, 'spx', GLARE) : sprite(e.id, ...specialFrame(e.id, 21)),
     z = 4,
     X = (d > 0 ? 116 : W - 116) + d * (t < 8 ? -(8 - t) * 26 : (t - 8) * 0.8);
   for (const [c, o] of [
