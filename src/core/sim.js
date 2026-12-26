@@ -38,7 +38,10 @@ export const PROPS = {
   chest: { r: 11, h: 16, hp: 3, m: 0.8, stand: 1 },
   bones: { r: 9, h: 9, hp: 1, m: 1.1 },
   idol: { r: 7, h: 21, hp: 2, m: 0.9 },
+  melon: { r: 8, h: 13, hp: 1, m: 1.1 },
+  stump: { r: 11, h: 15, hp: 3, m: 0.7, stand: 1 },
 };
+export const FRUIT = { heal: 15, grow: 70 }; // health back, and steps until it is ripe
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export function rng(seed) {
   let a = seed >>> 0;
@@ -78,6 +81,10 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     water: 0, // 0..1, how full the whale is
     mixed: false, // left is right
     lions: [],
+    stone: null, // rolling across the tomb
+    snake: null, // lunging across Eden
+    falls: [], // pieces of Dagon's roof
+    fruit: [],
     nid: 1,
   };
   sim.floor = S.floor.map((s) => ({ ...s, dy: 0, gone: false }));
@@ -155,7 +162,8 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   };
   for (const [t, x, y] of S.props) addProp(t, x, y ?? S.floor[0].y);
   const back = []; // props waiting to come back
-  let nextItem = 150;
+  let nextItem = 150,
+    nextFruit = 200;
   let arks = [rand(1080, 2100)]; // early enough that short matches still get one
   if (R() < 0.5) arks.push(arks[0] + rand(1200, 2400));
   sim.hz.next = rand(780, 1200);
@@ -806,6 +814,29 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       }
     }
   }
+  // Eden only: fruit grows on the trees, and touching a ripe one gives some health back
+  function stepFruit() {
+    if (!S.fruit || !items) return;
+    const cnt = alive().length;
+    if (sim.clock >= nextFruit) {
+      nextFruit = sim.clock + rand(200, 340) / (0.7 + cnt * 0.1);
+      const free = S.fruit.filter(([x, y]) => !sim.fruit.some((q) => q.x === x && q.y === y));
+      if (sim.fruit.length < 2 + cnt / 3 && free.length) {
+        const [x, y] = free[Math.floor(R() * free.length)];
+        sim.fruit.push({ x, y, t: 0, k: Math.floor(R() * 4) });
+      }
+    }
+    for (const q of [...sim.fruit]) {
+      if (++q.t < FRUIT.grow) continue;
+      const f = sim.f.find(
+        (o) => playing(o) && !o.foe && o.hp < o.max && Math.abs(o.x - q.x) < 15 && q.y > o.y - 54 && q.y < o.y + 4,
+      );
+      if (!f) continue; // at full health you leave it for someone who needs it
+      f.hp = Math.min(f.max, f.hp + FRUIT.heal);
+      sim.fruit.splice(sim.fruit.indexOf(q), 1);
+      emit('fruit', { x: q.x, y: q.y, k: q.k, pid: f.pid });
+    }
+  }
   function stepShots() {
     for (const s of [...sim.shots]) {
       const d = Math.sign(s.vx),
@@ -907,7 +938,8 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     sim.hz.kind = null;
     sim.dark = sim.rumble = 0;
     sim.jesus = null;
-    sim.beasts.length = sim.lions.length = 0;
+    sim.beasts.length = sim.lions.length = sim.falls.length = 0;
+    sim.stone = sim.snake = null;
     sim.boss = null;
     sim.fx.length = 0;
     for (const f of sim.f) f.water = null;
@@ -1015,7 +1047,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (sim.over) sim.mixed = false;
   }
 
-  const more = moreHazards(sim, { hit, emit, R, playing, done });
+  const more = moreHazards(sim, { hit, emit, R, playing, done, breakProp });
   const stepWaves = team && createWaves(sim, { hit, emit, R, playing, fighter, hitProp, breakProp, end });
   const stepSpecials = createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS });
   const NONE = { x: 0, d: 0, j: 0, a: 0 };
@@ -1033,7 +1065,10 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       stepFighter(f, sim.mixed ? { ...inp, x: -inp.x } : inp, f.water ? [...surf, f.water] : surf);
     }
     stepProps(surf);
-    if (!sim.over) stepItems(surf);
+    if (!sim.over) {
+      stepItems(surf);
+      stepFruit();
+    }
     stepShots();
     stepSpecials(surf);
   };

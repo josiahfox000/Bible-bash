@@ -1,5 +1,5 @@
 // Computer player: the CPUs in a match, the title-screen demo and the tests.
-import { VENTS, seaEdge } from './hazards.js';
+import { VENTS, MARK, seaEdge } from './hazards.js';
 // Where a bot should be heading to stay out of the current hazard: {x} to run to, {x, up} to climb to, or null.
 function refuge(sim, me) {
   const h = sim.hz,
@@ -26,6 +26,18 @@ function refuge(sim, me) {
     const P = sim.plats.filter((p) => F.y - p.y < 60);
     const p = P.sort((a, b) => Math.abs(a.x + a.w / 2 - me.x) - Math.abs(b.x + b.w / 2 - me.x))[0];
     if (p) return { x: Math.max(p.x + 14, Math.min(p.x + p.w - 14, me.x)), up: 1 };
+  }
+  if (h.kind === 'stone' && h.t > 40 && !sim.stone?.down) {
+    const x = h.dir > 0 ? F.x + 28 : F.x + F.w - 28;
+    if (Math.abs(me.x - x) < 60) return { x: 320 };
+  }
+  if (h.kind === 'roof') {
+    const c = sim.falls.find((q) => q.t < MARK + 20 && q.y < me.y && Math.abs(q.x - me.x) < q.s + 12);
+    const roofed = sim.plats.some((p) => p.y < me.y - 30 && me.x > p.x + 6 && me.x < p.x + p.w - 6);
+    if (c && !roofed) {
+      const to = c.x + (me.x < c.x ? -44 : 44);
+      return { x: to < F.x + 20 ? c.x + 44 : to > F.x + F.w - 20 ? c.x - 44 : to };
+    }
   }
   if (h.kind === 'flames' && h.vents?.length && me.y > F.y - 90) {
     const w = F.w / VENTS,
@@ -92,6 +104,19 @@ export function createBot(pid, R = Math.random, { foe = false, lag = 0, aggro = 
       hazard = now;
       heed = R() < 0.75; // not every CPU notices every hazard
     }
+    // the serpent is about to come through at this height, or the stone is nearly here: jump
+    const N = sim.snake,
+      K = sim.stone;
+    if (
+      heed &&
+      me.ground &&
+      me.jumps < 2 &&
+      ((N && N.q >= 55 && N.q < 62 && Math.abs(me.y - N.y) < 12) ||
+        (K?.down && me.y > K.y - 30 && (me.x - K.x) * K.d > 0 && Math.abs(me.x - K.x) < 58))
+    ) {
+      s.j++;
+      return s;
+    }
     const go = heed && refuge(sim, me);
     if (go) {
       fleeing = true;
@@ -121,6 +146,12 @@ export function createBot(pid, R = Math.random, { foe = false, lag = 0, aggro = 
           bd = d;
           tgt = { x: it.x, y: it.y, item: 1 };
         }
+      }
+    // hurt, and there is fruit about
+    if (!foe && me.hp < 70)
+      for (const q of sim.fruit) {
+        const d = Math.abs(q.x - me.x) + Math.abs(q.y + 40 - me.y) * 1.3;
+        if (q.t > 60 && d < 190) tgt = { x: q.x, y: q.y + 26, item: 1 };
       }
     if (!tgt)
       for (const f of sim.f)

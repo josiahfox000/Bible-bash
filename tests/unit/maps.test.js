@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { createSim, PROPS, HP } from '../../src/core/sim.js';
+import { createSim, PROPS, HP, FRUIT } from '../../src/core/sim.js';
 import { STAGES } from '../../src/core/stages.js';
 import { HAZARDS, STRIKES, VENTS, seaEdge } from '../../src/core/hazards.js';
 import { IDS, MAPS } from '../../src/core/roster.js';
@@ -11,8 +11,9 @@ const run = (s, n, inp = {}) => {
   for (let i = 0; i < n; i++) s.step(inp);
 };
 const at = (f, x, y) => Object.assign(f, { x, y, vx: 0, vy: 0, inv: 0 });
-const NEW = ['redsea', 'babel', 'whale', 'den', 'furnace'];
-const clean = (s) => !s.hz.kind && !s.sea && !s.water && !s.mixed && !s.lions.length && !s.rumble;
+const NEW = ['redsea', 'babel', 'whale', 'den', 'furnace', 'tomb', 'eden', 'dagon'];
+const clean = (s) =>
+  !s.hz.kind && !s.sea && !s.water && !s.mixed && !s.lions.length && !s.rumble && !s.stone && !s.snake && !s.falls.length;
 
 test('every map has a layout, hazards, an announcer line and reachable platforms', () => {
   const src = readFileSync(new URL('../../src/tv/audio.js', import.meta.url), 'utf8');
@@ -126,4 +127,100 @@ test('furnace: there is always somewhere safe to stand, and it glows first', () 
       else if (!s.hz.vents?.length) glow = 0;
     }
   }
+});
+
+const N0 = { x: 0, d: 0, j: 0, a: 0 };
+test('tomb: the stone flattens you on the floor, a jump clears it, and up high is safe', () => {
+  for (let seed = 0; seed < 6; seed++) {
+    const s = mk('tomb', seed, 3);
+    run(s, 70);
+    const [a, b, up] = s.f;
+    at(a, 300, 294);
+    at(b, 380, 294);
+    at(up, 320, 182);
+    s.startHazard('stone');
+    let j = 0,
+      seen = 0;
+    for (let i = 0; i < 700 && s.hz.kind; i++) {
+      const K = s.stone;
+      if (K?.down) seen++;
+      if (K?.down && b.ground && (b.x - K.x) * K.d > 0 && Math.abs(b.x - K.x) < 56) j = 1;
+      s.step({ [b.pid]: { ...N0, j } });
+    }
+    assert.ok(seen > 100);
+    assert.equal(a.hp, HP - 24);
+    assert.equal(b.hp, HP, 'one plain jump is enough');
+    assert.equal(up.hp, HP);
+  }
+});
+test('eden: ripe fruit gives health back, never past full, never to a full player, and always within reach', () => {
+  const s = createSim({ map: 'eden', seed: 3, hazards: false, players: IDS.slice(0, 2).map((id) => ({ pid: id, id })) });
+  s.f[0].hp = 40;
+  s.f[1].inv = 1e9;
+  let got = 0;
+  for (let i = 0; i < 4000; i++) {
+    const q = s.fruit.find((r) => r.t >= FRUIT.grow);
+    if (q) at(s.f[0], q.x, q.y + 30);
+    const was = s.f[0].hp;
+    s.step({});
+    const n = s.drain().filter((e) => e.t === 'fruit').length;
+    if (n) {
+      got += n;
+      assert.equal(s.f[0].hp, Math.min(HP, was + FRUIT.heal));
+    }
+  }
+  assert.equal(got, 4, 'stops eating at full health');
+  assert.equal(s.f[0].hp, HP);
+  assert.ok(s.fruit.length >= 2);
+  const E = STAGES.eden;
+  for (const [x, y] of E.fruit)
+    assert.ok(
+      [...E.floor, ...E.plats].some((p) => x > p.x && x < p.x + p.w && p.y > y && p.y - y < 54 + 50),
+      `${x},${y}`,
+    );
+});
+test('eden: the serpent marks a height first, bites there, and misses everyone else', () => {
+  let bit = 0;
+  for (let seed = 0; seed < 12; seed++) {
+    const s = mk('eden', seed, 3);
+    run(s, 70);
+    const spots = [
+      [260, 294],
+      [120, 236],
+      [320, 186],
+    ];
+    s.f.forEach((f, i) => at(f, ...spots[i]));
+    s.startHazard('serpent');
+    run(s, 30 + 58);
+    assert.ok(
+      s.f.every((f) => f.hp === HP),
+      'warning only',
+    );
+    const y = s.snake.y;
+    run(s, 24);
+    s.f.forEach((f, i) => assert.equal(f.hp < HP, spots[i][1] === y, `${seed} ${y}`));
+    bit++;
+  }
+  assert.equal(bit, 12);
+});
+test('dagon: the roof is marked before it falls, and a platform overhead shields you', () => {
+  let hurt = 0;
+  for (let seed = 0; seed < 8; seed++) {
+    const s = mk('dagon', seed);
+    run(s, 70);
+    s.props.length = 0;
+    const [a, b] = s.f;
+    at(a, 320, 294);
+    at(b, 138, 294);
+    s.startHazard('roof');
+    for (let i = 0; i < 700 && s.hz.kind; i++) {
+      for (const q of s.falls) if (q.t < 48) assert.equal(q.y, 20);
+      if (b.hp === HP) at(b, 138, 294);
+      s.step({});
+    }
+    assert.ok(!s.hz.kind);
+    assert.equal(b.hp, HP, 'under the platform');
+    if (a.hp < HP) hurt++;
+  }
+  assert.ok(hurt >= 6, 'standing in the open gets you hit: ' + hurt);
 });

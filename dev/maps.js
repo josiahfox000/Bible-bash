@@ -1,4 +1,4 @@
-// Contact sheet of the five newer maps: calm on the left, hazard on the right.
+// Contact sheet of the newer maps: calm on the left, hazard on the right.
 import { createSim } from '../src/core/sim.js';
 import { createBot } from '../src/core/bot.js';
 import { createView } from '../src/tv/view.js';
@@ -6,12 +6,21 @@ import { IDS } from '../src/core/roster.js';
 import { HAZARDS } from '../src/core/hazards.js';
 const c = document.getElementById('c');
 c.width = 1280;
-c.height = 1800;
+c.height = 2880;
 const g0 = c.getContext('2d');
 new FontFace('PS2P', 'url(' + window.FONT + ')').load().then((x) => {
   document.fonts.add(x);
-  const AT = { redsea: [40, 300], babel: [40, 200], whale: [90, 260], den: [40, 190], furnace: [40, 146] };
-  ['redsea', 'babel', 'whale', 'den', 'furnace'].forEach((map, row) => {
+  const AT = {
+    redsea: [40, 300],
+    babel: [40, 200],
+    whale: [90, 260],
+    den: [40, 190],
+    furnace: [40, 146],
+    tomb: [40, 190],
+    eden: [330, 101],
+    dagon: [40, 215],
+  };
+  (window.ONLY || ['redsea', 'babel', 'whale', 'den', 'furnace', 'tomb', 'eden', 'dagon']).forEach((map, row) => {
     for (const col of [0, 1]) {
       const s = createSim({
         map,

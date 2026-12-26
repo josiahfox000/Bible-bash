@@ -420,18 +420,19 @@ input::placeholder {
     font-size: 38px;
   }
   .map canvas {
-    height: 20vh;
-    height: 20dvh;
+    height: 9vh;
+    height: 9dvh;
     object-fit: cover;
   }
 }
 @media (orientation: portrait) {
   /* all the maps and the back button on one screen */
   #maps {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(3, 1fr);
   }
   .map {
-    font-size: 9px;
+    font-size: 8px;
+    line-height: 1.4;
   }
   .map canvas {
     height: 11vh;

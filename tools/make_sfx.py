@@ -49,6 +49,8 @@ def growl(f0, f1, d, am=28, lo=180, hi=1500):
 S['roar'] = reverb(growl(150, 75, 1.3) * np.minimum(1, t_(1.3) / .12) * np.minimum(1, (1.3 - t_(1.3)) / .6), 1.2, .35)
 S['gulp'] = reverb(mix((0, rumble(1.2) * env(1.2, .6, .2)), *[(.25 + i * .28, .9 * sweep(.24, 130 + 30 * i, 420 + 60 * i, -.12 if False else .1) * env(.24, .1, .02)) for i in range(3)]), 1, .4)
 S['burp'] = reverb(growl(95, 60, 1.5, 19, 120, 1100) * np.minimum(1, t_(1.5) / .04) * np.minimum(1, (1.5 - t_(1.5)) / .3), 1.6, .4)
+S['hiss'] = filt(noise(1.1), 'bandpass', [2600, 8500]) * (1 + .35 * np.sin(2 * np.pi * 23 * t_(1.1))) * np.minimum(1, t_(1.1) / .12) * np.minimum(1, (1.1 - t_(1.1)) / .5)
+S['munch'] = mix(*[(i * .13, (1 - i * .2) * filt(noise(.1), 'bandpass', [900, 4200]) * env(.1, .025)) for i in range(3)], (.3, .5 * clang([880, 1320, 1760], .35, .14)))
 S['charged'] = reverb(mix(*[(i * .055, clang([f, f * 2.01], .35, .14)) for i, f in enumerate([440, 554, 659, 880, 1109, 1319])], (0, .5 * whoosh(.4, 600, 5000))), .9, .4)
 def cry(d): t = t_(d); f = np.linspace(2900, 1900, len(t)) * (1 + .03 * np.sin(2 * np.pi * 34 * t)); return np.tanh(2 * sum(np.sin(h * 2 * np.pi * np.cumsum(f) / SR) / h for h in (1, 2, 3))) * np.sin(np.pi * np.linspace(0, 1, len(t))) ** .4
 S['eagle'] = reverb(mix((0, cry(.55)), (.5, .8 * cry(.4)), (0, .5 * whoosh(.7, 300, 1800))), 1.4, .4)

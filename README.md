@@ -25,3 +25,6 @@ Host: move the mouse for the buttons. **Space** starts early, **+ / -** adds or 
 The QR code and room code stay on the TV the whole time. Anyone who joins mid-match picks a disciple and is in the next round.
 
 Every disciple has a special. The blue bar fills by staying alive and by doing damage (dying halves it). When it is full, a SPECIAL button shows up on that phone. The rules are in `src/core/specials.js`, the drawing in `src/tv/specials.js`.
+
+## Maps
+Eleven of them. Layouts are in `src/core/stages.js`, hazards in `src/core/hazards.js` (the first three are in `sim.js`), art in `src/tv/stageart*.js`. In the Garden of Eden, ripe fruit on the trees gives 15 health back when you touch it.

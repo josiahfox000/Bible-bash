@@ -2,22 +2,23 @@
 // in front of the fighters (water, flames).
 import { art, grad, R, line, disc, hash, big } from './gfx.js';
 import { npc, animal, once, rock, fadeDown, edges, dove } from './stageart.js';
+import { front3 } from './stageart3.js';
 import { seaEdge, waterY, VENTS } from '../core/hazards.js';
 import { W, H } from '../core/stages.js';
-const lite = (g, a, f) => {
+export const lite = (g, a, f) => {
   g.save();
   g.globalCompositeOperation = 'lighter';
   g.globalAlpha = a;
   f();
   g.restore();
 };
-const alpha = (g, a, f) => {
+export const alpha = (g, a, f) => {
   g.save();
   g.globalAlpha = a;
   f();
   g.restore();
 };
-const pit = (g, cols = ['#14101e', '#0a0812', '#040308']) => grad(g, 0, 292, W, 68, cols);
+export const pit = (g, cols = ['#14101e', '#0a0812', '#040308']) => grad(g, 0, 292, W, 68, cols);
 // a tall column of fire, drawn from the bottom up
 export const fire = (g, x, y, w, h, c, seed = 0) => {
   for (let i = 0; i < w; i += 4) {
@@ -697,6 +698,7 @@ const body = (g, x, w, y, a, cols) => {
   });
 };
 export function drawFront(g, sim, c) {
+  if (front3[sim.map]) return front3[sim.map](g, sim, c);
   const h = sim.hz,
     F = sim.floor[0];
   if (sim.map === 'redsea') {

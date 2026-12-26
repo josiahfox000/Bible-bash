@@ -26,4 +26,7 @@ export const MAPS = [
   { id: 'whale', name: 'THE WHALE', color: '#d8607a' },
   { id: 'den', name: "LIONS' DEN", color: '#d8a040' },
   { id: 'furnace', name: 'FIERY FURNACE', color: '#ff6a20' },
+  { id: 'tomb', name: 'THE TOMB', color: '#f0c890' },
+  { id: 'eden', name: 'GARDEN OF EDEN', color: '#5cc04a' },
+  { id: 'dagon', name: 'TEMPLE OF DAGON', color: '#b06ae0' },
 ];

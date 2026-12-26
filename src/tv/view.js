@@ -3,8 +3,9 @@ import { R, art, big, circle, disc, hash, line, text, tw, rot } from './gfx.js';
 import { drawFighter, put, headIcon, drawBoss, bossFrame } from './actor.js';
 import { drawBack, drawStage, drawJesus, dove } from './stageart.js';
 import { drawFront } from './stageart2.js';
+import { drawFruit } from './stageart3.js';
 import { drawItem, prop, CHUNK, arrow, RARE, ark, weapon, wheel, GRIP } from './items.js';
-import { WEAPONS, PROPS, HP, DESCEND } from '../core/sim.js';
+import { FRUIT, WEAPONS, PROPS, HP, DESCEND } from '../core/sim.js';
 import { byId } from '../core/roster.js';
 import { drawSpecials, drawSplash, drawTax, specialFrames, specialSprites, SPLASH } from './specials.js';
 import { beast, sprite, OX, OY } from './rig.js';
@@ -489,6 +490,18 @@ export function createView({ quiet = false } = {}) {
           snd('fire', 1);
           voice('flames');
           ban('SEVEN TIMES HOTTER', undefined, 105);
+        } else if (e.kind === 'stone') {
+          snd('quake', 0.9);
+          voice('stone');
+          ban('THE STONE IS LOOSE', ['#fff', '#fff2d0', '#e0c090', '#8a6a4a'], 110);
+        } else if (e.kind === 'serpent') {
+          snd('hiss', 1);
+          voice('serpent');
+          ban('THE SERPENT!', ['#fff', '#e8ffb0', '#8ad83a', '#2f7a1c'], 85);
+        } else if (e.kind === 'roof') {
+          snd('quake', 1);
+          voice('roof');
+          ban('SAMSON IS PUSHING!', undefined, 95);
         } else ban('...', ['#fff', '#ddd'], 60);
         break;
       case 'walls':
@@ -524,6 +537,36 @@ export function createView({ quiet = false } = {}) {
       case 'lions':
         snd('roar', 0.8);
         shake = 5;
+        break;
+      case 'loose':
+        snd('swingbig', 0.8);
+        break;
+      case 'stoneland':
+        snd('slab', 1);
+        shake = 12;
+        burst(e.x, e.y - 4, 26, ['#c8b090', '#8a7458', '#fff2d0'], 4, { a: -1.57, w: 2.6 });
+        break;
+      case 'hiss':
+        snd('hiss', 0.6);
+        break;
+      case 'lunge':
+        snd('swingbig', 1);
+        snd('hiss', 0.9);
+        shake = 5;
+        break;
+      case 'roof':
+        snd('thunder', 0.8);
+        shake = 9;
+        break;
+      case 'rubble':
+        snd('break', 0.4);
+        shake = Math.max(shake, 3);
+        burst(e.x, e.y - 4, 12, ['#d8c8b0', '#9a8870', '#6a5a4c'], 3, { a: -1.57, w: 2.4 });
+        break;
+      case 'fruit':
+        snd('munch', 0.9);
+        pop('+' + FRUIT.heal, e.x, e.y - 8, '#5dff5a', 50);
+        burst(e.x, e.y, 14, ['#5dff5a', '#fff', '#ffe14a'], 2.2, { g: 0 });
         break;
       case 'pounce':
         snd('roar', 0.35);
@@ -736,6 +779,7 @@ export function createView({ quiet = false } = {}) {
       }
     }
     for (const it of sim.items) drawItem(g, it, c, RARE[WEAPONS[it.type].rarity]);
+    drawFruit(g, sim, c);
     if (!o.zoom) for (const f of sim.f) shadow(g, sim, f);
     const B = sim.boss;
     if (B) {

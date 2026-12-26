@@ -10,16 +10,24 @@ export const HAZARDS = {
   whale: ['gulp'],
   den: ['lions'],
   furnace: ['flames'],
+  tomb: ['stone'],
+  eden: ['serpent'],
+  dagon: ['roof'],
 };
-export const STRIKES = { walls: 110, babble: 100, gulp: 120, lions: 110, flames: 130 }; // steps of warning first
+export const STRIKES = { walls: 110, babble: 100, gulp: 120, lions: 110, flames: 130, stone: 120, serpent: 90, roof: 100 }; // steps of warning first
 export const VENTS = 5;
+export const STONE = 24; // radius of the rolling stone
+export const MARK = 48; // steps a falling piece of roof shows where it will land
 export const seaEdge = (u) => 40 + 156 * u; // how far the water wall reaches in from each side
 export const waterY = (u) => H + 14 - 116 * u; // surface of the water in the whale
 const ramp = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
 
-export function moreHazards(sim, { hit, emit, R, playing, done }) {
+export function moreHazards(sim, { hit, emit, R, playing, done, breakProp }) {
   const rand = (a, b) => a + R() * (b - a);
   const floor = () => sim.floor[0];
+  // first thing below a point: a platform, or the floor
+  const under = (x, y) =>
+    [...sim.plats, ...sim.floor].filter((q) => x > q.x && x < q.x + q.w && q.y >= y).sort((a, b) => a.y - b.y)[0];
   const again = (f, k, n) => {
     if (f.cd[k] > sim.clock) return false;
     f.cd[k] = sim.clock + n;
@@ -165,6 +173,132 @@ export function moreHazards(sim, { hit, emit, R, playing, done }) {
         }
       }
       if (t > 520 && !sim.lions.length) done();
+    },
+    // the stone gets loose: it drops in at one end and rolls the whole floor. Jump it.
+    stone(t) {
+      const F = floor(),
+        d = sim.hz.dir;
+      if (t < 120) sim.rumble = (t / 120) * 1.4;
+      if (t === 120) {
+        sim.stone = { x: d > 0 ? F.x + 28 : F.x + F.w - 28, y: -10, vy: 0, d, rot: 0, down: false };
+        emit('loose');
+      }
+      const s = sim.stone;
+      const round = (dx) => STONE - 6 + Math.sqrt(STONE * STONE - dx * dx); // it is a ball, so its shoulders are lower
+      if (!s) {
+        if (t > 120) done();
+        return;
+      }
+      const v = s.down ? 3.8 : 0,
+        on = s.x > F.x - 12 && s.x < F.x + F.w + 12;
+      s.x += s.d * v;
+      s.rot += (s.d * v) / STONE;
+      s.vy = Math.min(9, s.vy + 0.34);
+      s.y += s.vy;
+      if (on && s.y >= F.y) {
+        s.y = F.y;
+        if (!s.down) emit('stoneland', { x: s.x, y: F.y });
+        s.vy = s.down ? 0 : -2;
+        s.down = true;
+      }
+      if (s.down && on) sim.rumble = 1;
+      for (const f of sim.f)
+        if (playing(f) && Math.abs(f.x - s.x) < 23 && f.y > s.y - round(f.x - s.x) && f.y - 40 < s.y && again(f, 'stone', 40))
+          hit(f, { dmg: 24, kb: 3.4, dir: s.d, up: 1.1, srcX: s.x - s.d * 20, kind: 'trample' });
+      for (const p of [...sim.props]) if (!p.fly && Math.abs(p.x - s.x) < 24 && p.y > s.y - 40 && p.y < s.y + 4) breakProp(p);
+      if (s.y > H + 60) {
+        sim.stone = null;
+        done();
+      }
+    },
+    // the serpent picks a height, shows it, then lunges right across the screen
+    serpent(t) {
+      const lanes = [floor().y, ...new Set(sim.plats.map((p) => p.y))],
+        q = (t - 30) % 110,
+        k = Math.floor((t - 30) / 110);
+      if (t < 30) return;
+      if (k >= 3) {
+        sim.snake = null;
+        return done();
+      }
+      if (q === 0) {
+        const who = sim.f.filter((f) => playing(f) && !f.foe),
+          y = who.length ? who[Math.floor(R() * who.length)].y : floor().y;
+        sim.snake = {
+          y: lanes.sort((a, b) => Math.abs(a - y) - Math.abs(b - y))[0],
+          d: R() < 0.5 ? 1 : -1,
+          q: 0,
+          head: -60,
+          hit: new Set(),
+        };
+        emit('hiss');
+      }
+      const s = sim.snake;
+      if (!s) return;
+      s.q = q;
+      if (q === 60) emit('lunge', { y: s.y });
+      s.head =
+        q < 60
+          ? -60 + 74 * ramp(q, 10, 40)
+          : q < 80
+            ? 14 + (W + 10) * ramp(q, 59, 72)
+            : 14 + (W + 10) * (1 - ramp(q, 80, 104)) - 74 * ramp(q, 94, 104);
+      if (q < 60 || q > 80) return;
+      for (const f of sim.f) {
+        const at = s.d > 0 ? f.x : W - f.x;
+        if (playing(f) && !s.hit.has(f) && at < s.head && f.y > s.y - 28 && f.y - 42 < s.y - 6) {
+          s.hit.add(f);
+          hit(f, { dmg: 14, kb: 3.6, dir: s.d, srcX: f.x - s.d * 10, kind: 'slash' });
+        }
+      }
+    },
+    // Samson leans on the pillars and the roof comes down in pieces. A platform overhead takes the hit for you.
+    roof(t) {
+      const F = floor();
+      if (t < 100) sim.rumble = (t / 100) * 1.6;
+      if (t === 100) emit('roof');
+      if (t >= 100 && t < 420) {
+        sim.rumble = 0.6;
+        if ((t - 100) % 32 === 0) {
+          const who = sim.f.filter((f) => playing(f)),
+            n = who.length > 6 ? 3 : 2;
+          for (let i = 0; i < n; i++) {
+            const o = i === 0 && who.length ? who[Math.floor(R() * who.length)] : null; // one is always aimed at somebody
+            const x = o ? o.x + rand(-16, 16) : rand(F.x + 16, F.x + F.w - 16);
+            sim.falls.push({
+              x: Math.max(F.x + 16, Math.min(F.x + F.w - 16, x)),
+              y: 20,
+              vy: 0,
+              t: 0,
+              s: rand(10, 15),
+              rot: R() * 6,
+            });
+          }
+        }
+      }
+      for (const c of [...sim.falls]) {
+        if (++c.t < MARK) continue;
+        const oy = c.y;
+        c.vy = Math.min(8.5, c.vy + 0.36);
+        c.y += c.vy;
+        c.rot += 0.06;
+        let gone = false;
+        for (const f of sim.f)
+          if (playing(f) && Math.abs(f.x - c.x) < c.s + 6 && f.y - 44 < c.y && f.y > c.y - c.s * 2 && f.inv <= 0) {
+            hit(f, { dmg: 16, kb: 3, dir: Math.sign(f.x - c.x) || 1, up: 0.9, srcX: c.x, kind: 'trample' });
+            gone = true;
+          }
+        const s = under(c.x, oy);
+        if (s && c.y >= s.y) {
+          c.y = s.y;
+          gone = true;
+        }
+        if (gone) {
+          sim.falls.splice(sim.falls.indexOf(c), 1);
+          emit('rubble', { x: c.x, y: c.y });
+        }
+      }
+      if (t >= 420 && !sim.falls.length) done();
     },
     // seven times hotter: vents glow, then blow. Never all of them.
     flames(t) {

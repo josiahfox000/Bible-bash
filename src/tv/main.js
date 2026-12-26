@@ -531,9 +531,11 @@ function drawVote() {
   const best = Math.max(1, ...MAPS.map((m) => all.filter((q) => q.vote === m.id).length));
   MAPS.forEach((m, i) => {
     const w = 122,
-      h = 76,
-      x = 7 + (i % 4) * 130,
-      y = 40 + Math.floor(i / 4) * 146,
+      h = 54,
+      row = Math.floor(i / 4),
+      left = MAPS.length - row * 4, // a short last row sits in the middle
+      x = 7 + (i % 4) * 130 + Math.max(0, 4 - left) * 65,
+      y = 40 + row * 94,
       v = all.filter((q) => q.vote === m.id);
     const lead = v.length === best;
     plate(x, y, w, h, '#000', lead && (S.clock >> 3) & 1 ? '#fff' : lead ? '#ffe14a' : '#6a3a5a');
@@ -544,16 +546,15 @@ function drawVote() {
       R(g, '#12080f', x, y, w, h);
       g.restore();
     }
-    big(g, m.name, x + w / 2, y + h + 5, 1);
-    plate(x, y + 94, w, 40, '#1a0c24', '#6a3a5a');
-    // up to two voters get their names; a crowd is just faces
+    big(g, m.name, x + w / 2, y + h + 3, 1);
+    plate(x, y + 67, w, 21, '#1a0c24', '#6a3a5a');
+    // up to two voters get their names; a crowd is just faces, shuffled up to fit
     const few = v.length < 3,
-      col = few ? 59 : 20;
+      col = few ? 60 : Math.min(19, 102 / (v.length - 1));
     v.forEach((q, k) => {
-      const cx = x + 2 + (k % (few ? 2 : 6)) * col + col / 2,
-        cy = y + 96 + (few ? 4 : Math.floor(k / 6) * 19);
-      g.drawImage(headIcon(q.pick), Math.round(cx - 8), cy);
-      if (few) text(g, fitName(q.name, 57), cx, cy + 20, byId[q.pick].color, 0.5);
+      const cx = x + 2 + k * col;
+      g.drawImage(headIcon(q.pick), Math.round(cx), y + 69);
+      if (few) text(g, fitName(q.name, 40), cx + 39, y + 74, byId[q.pick].color, 0.5);
     });
   });
   const wait = all.filter((q) => q.on && q.ready && !q.vote).map((q) => q.name),

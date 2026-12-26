@@ -4,7 +4,8 @@ import { sprite, beast, pose, OX, OY } from './rig.js';
 import { FLEX, RUN } from './anims.js';
 import { bolt } from './sigs.js';
 import { STAGES, W, H } from '../core/stages.js';
-import { ART2, back2 } from './stageart2.js';
+import { ART2 as A2, back2 as B2 } from './stageart2.js';
+import { ART3, back3 } from './stageart3.js';
 import { rot } from './gfx.js';
 const P = pose;
 const memo = {};
@@ -21,6 +22,9 @@ const N = {
   sleep: P({ lean: -70, head: -10, bh: 50, bk: 40, fh: 66, fk: 60, bs: -60, be: 150, fs: 20, fe: 40, eyes: 0 }),
   carry: P({ lean: -6, bs: 150, be: 20, fs: 160, fe: 10, bh: -14, bk: 10, fh: 16, fk: 8 }),
   cheer: P({ lean: -4, bs: -140, be: 10, fs: 150, fe: 10, mouth: 1, bh: -6, bk: 4, fh: 8, fk: 6 }),
+  push: P({ lean: 0, head: 14, bs: -92, be: 6, fs: 92, fe: 6, bh: -26, bk: 18, fh: 30, fk: 20, eyes: 0 }),
+  push2: P({ lean: 0, head: -12, bs: -98, be: 4, fs: 98, fe: 4, bh: -34, bk: 34, fh: 38, fk: 36, mouth: 2 }),
+  sit: P({ lean: 0, bs: 20, be: 50, fs: 40, fe: 50, bh: 70, bk: 80, fh: 84, fk: 84 }),
   gift: P({ lean: 6, bs: 50, be: 60, fs: 56, fe: 50 }),
   whip: P({ lean: 24, bs: 40, be: 80, fs: 150, fe: 20, mouth: 2, bh: -30, bk: 30, fh: 34, fk: 20 }),
   whip2: P({ lean: 34, bs: 20, be: 80, fs: 50, fe: 10, mouth: 2, bh: -30, fh: 40, fk: 30 }),
@@ -350,14 +354,16 @@ const ART = {
       }),
   },
 };
-const back = (m) => once(m + 'back', (ART[m] || ART2[m]).back);
-export const floorArt = (m, w, h, i) => once(`${m}f${i}`, () => (ART[m] || ART2[m]).floor(w, h, i));
-export const platArt = (m, w) => once(`${m}p${w}`, () => (ART[m] || ART2[m]).plat(w));
+const more = (m) => A2[m] || ART3[m],
+  moving = (m) => B2[m] || back3[m];
+const back = (m) => once(m + 'back', (ART[m] || more(m)).back);
+export const floorArt = (m, w, h, i) => once(`${m}f${i}`, () => (ART[m] || more(m)).floor(w, h, i));
+export const platArt = (m, w) => once(`${m}p${w}`, () => (ART[m] || more(m)).plat(w));
 
 // c = clock, hz = current hazard {kind,t}, panic = background should freak out
 export function drawBack(g, m, c, sim = null) {
   g.drawImage(back(m), 0, 0);
-  if (back2[m]) return back2[m](g, c, sim);
+  if (moving(m)) return moving(m)(g, c, sim);
   if (m === 'temple') {
     g.save();
     g.globalAlpha = 0.26;
@@ -647,7 +653,9 @@ export function drawJesus(g, J, c) {
   }
 }
 export function thumb(m, w, h) {
-  return once(`th${m}${w}`, () => {
+  // cropped to the shape asked for, never squashed
+  const sh = Math.min(H - 40, (W * h) / w);
+  return once(`th${m}${w}x${h}`, () => {
     const f = art(W, H, (g) => {
       drawBack(g, m, 200);
       drawStage(g, m, null);
@@ -655,7 +663,7 @@ export function thumb(m, w, h) {
     return art(w, h, (g) => {
       g.imageSmoothingEnabled = true;
       g.imageSmoothingQuality = 'high';
-      g.drawImage(f, 0, 20, W, H - 40, 0, 0, w, h);
+      g.drawImage(f, 0, 20 + (H - 40 - sh) * 0.75, W, sh, 0, 0, w, h);
     });
   });
 }

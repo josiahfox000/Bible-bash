@@ -10,6 +10,7 @@ LINES = {
  'three': 'Three!', 'two': 'Two!', 'one': 'One!', 'fight': 'Fight!', 'tetelestai': 'To tellestai!',
  'golgotha': 'Golgothah!', 'temple': 'The Temple!', 'manger': 'The Manger!',
  'redsea': 'The Red Sea!', 'babel': 'The Tower of Bayble!', 'whale': 'The Belly of the Whale!', 'den': "The Lions' Den!", 'furnace': 'The Fiery Furnace!',
+ 'tomb': 'The Empty Tomb!', 'eden': 'The Garden of Eden!', 'dagon': 'The Temple of Daygon!', 'stone': 'The stone! is rolling!', 'serpent': 'Beware! the serpent!', 'roof': 'Samson! is pushing!',
  'walls': 'The sea is closing!', 'babble': 'Blargle shnorfin vadoobie!', 'gulp': 'Get off the tongue!', 'lions': 'Release the lions!', 'flames': 'Seven times hotter!',
  'team': 'All! versus Goliath!', 'wave1': 'Here come the Philistines!', 'wave2': 'Wave two!', 'wave3': 'Wave three!', 'goliath': 'Goliath!', 'fallen': 'Goliath has fallen!', 'defeat': 'You have been defeated!',
  'sp_peter': 'Walk on water!', 'sp_andrew': 'Fisher of men!', 'sp_james': 'Son of thunder!', 'sp_john': 'Eagle wings!', 'sp_philip': 'Loaves! and fishes!', 'sp_bart': 'Fig tree!',
