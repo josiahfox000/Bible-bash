@@ -5,6 +5,8 @@ import { ROSTER, MAPS, byId } from '../core/roster.js';
 import { sprite, OX, OY } from '../tv/rig.js';
 import { frameFor } from '../tv/anims.js';
 import { thumb } from '../tv/stageart.js';
+import { MAX } from '../core/party.js';
+import { stickOrigin, nearest, roomFull } from './touch.js';
 const $ = (id) => document.getElementById(id),
   q = new URLSearchParams(location.search);
 let net = null,
@@ -12,7 +14,9 @@ let net = null,
   me = null,
   name = '',
   sel = null,
-  lastJoin = 0;
+  lastJoin = 0,
+  netCode = '',
+  joinTimer;
 const store = (k, v) => {
   try {
     if (v === undefined) return localStorage.getItem(k);
@@ -21,55 +25,90 @@ const store = (k, v) => {
     return null;
   }
 };
+// Survives a refresh, or iOS reloading the tab, but not a new tab.
+const keep = (k, v) => {
+  try {
+    if (v === undefined) return sessionStorage.getItem(k);
+    sessionStorage.setItem(k, v);
+  } catch {
+    return null;
+  }
+};
 const show = (id) => {
+  if ($(id).hidden) {
+    document.activeElement?.blur();
+    scrollTo(0, 0);
+  }
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
   document.body.classList.toggle('pad', id === 's-pad');
-  if (id !== 's-pad') rest();
+  if (id !== 's-pad') rest(true);
 };
-$('code').value = (q.get('r') || '').toUpperCase();
+$('code').value = (q.get('r') || keep('bb-in') || '').toUpperCase();
 $('name').value = store('bb-name') || '';
 if (!q.get('r')) $('code').hidden = false;
+$('join').addEventListener('focusin', (e) => {
+  if (e.target.tagName === 'INPUT') $('s-join').classList.add('typing');
+});
 const err = (m) => {
   $('err').textContent = m;
 };
-$('join').onsubmit = async (e) => {
+$('join').onsubmit = (e) => {
   e.preventDefault();
+  join();
+};
+async function join() {
   const code = $('code').value.trim().toUpperCase();
   name = $('name').value.trim();
   if (!name) return err('Type a name first');
-  if (code.length !== 4) {
+  if (!/^[A-Z]{4}$/.test(code)) {
     $('code').hidden = false;
     return err('Type the 4-letter code from the TV');
   }
   store('bb-name', name);
   $('go').disabled = true;
   err('Connecting...');
+  wake(); // before any await: iOS may only allow it straight after a tap
   try {
-    if (!(await roomExists(code))) {
+    const slow = new Promise((_, no) => setTimeout(no, 12000, new Error('timeout')));
+    if (!(await Promise.race([roomExists(code), slow]))) {
       $('go').disabled = false;
       $('code').hidden = false;
       return err("Can't find that room. Check the code on the TV");
     }
-    net ||= await openPlayer(code);
-    net.onPublic(onRoom);
-    net.onNet((on) => {
-      $('net').hidden = on;
-    });
+    if (net && netCode !== code) {
+      // Already tied to another room: start clean on the new one.
+      keep('bb-in', code);
+      q.set('r', code);
+      location.search = q;
+      return;
+    }
+    if (!net) {
+      net = await openPlayer(code);
+      netCode = code;
+      net.onPublic(onRoom);
+      let t;
+      net.onNet((on) => {
+        clearTimeout(t);
+        if (on) $('net').hidden = true;
+        else t = setTimeout(() => ($('net').hidden = false), 1500);
+      });
+    }
     lastJoin = Date.now();
     net.send({ t: 'join', name });
-    setTimeout(() => {
-      if (!me) {
-        $('go').disabled = false;
-        err('The TV is not answering, or the room is full. Try again');
-      }
+    clearTimeout(joinTimer);
+    joinTimer = setTimeout(() => {
+      if (me || (room && roomFull(room.players, MAX))) return;
+      keep('bb-in', '');
+      $('go').disabled = false;
+      $('code').hidden = false;
+      err('The TV is not answering. Check the code on the TV and try again');
     }, 6000);
-    wake();
   } catch (x) {
     console.error(x);
     $('go').disabled = false;
     err('Could not connect. Check your internet and try again');
   }
-};
+}
 const still = (id, px, dark) => {
   const c = document.createElement('canvas');
   c.width = 60;
@@ -123,16 +162,23 @@ function onRoom(r) {
   room = r;
   me = r.players.find((p) => p.pid === net.pid) || null;
   if (!me) {
+    if (roomFull(r.players, MAX)) {
+      show('s-join');
+      $('go').disabled = false;
+      err(`The room is full (${MAX} players). You'll jump in if someone leaves`);
+    }
     if (Date.now() - lastJoin > 2500) {
       lastJoin = Date.now();
       net.send({ t: 'join', name });
     }
     return;
   }
+  keep('bb-in', netCode);
   const col = me.pick ? byId[me.pick].color : '#ffcf45';
   document.body.style.setProperty('--me', col);
   if (me.m) {
     show('s-pad');
+    if (!history.state?.pad) history.pushState({ pad: 1 }, ''); // something for a stray back-swipe to eat
     return;
   }
   if (!me.ready || r.phase === 'lobby') {
@@ -171,16 +217,28 @@ function onRoom(r) {
 }
 // ---------- controller
 const st = { seq: Date.now(), x: 0, d: 0, j: 0, a: 0 };
-st.j = st.a = 0;
+// Carry on counting after a refresh: the TV reads any change in the count as a press.
+[st.j, st.a] = (keep('bb-n') || '0|0').split('|').map(Number);
 let stick = null,
+  lastDown = null,
   ox = 0,
   oy = 0;
+const BTN = { j: 'jump', a: 'fight' },
+  held = new Map(); // finger -> the button it is on
+const lit = () => {
+  const on = [...held.values()];
+  for (const k in BTN) $(BTN[k]).classList.toggle('down', on.includes(k));
+};
 const send = () => {
   st.seq++;
   net?.input(pack(st));
 };
-function rest() {
+function rest(all) {
   stick = null;
+  if (all) {
+    held.clear();
+    lit();
+  }
   $('knob').style.transform = '';
   $('base').style.transform = '';
   if (st.x || st.d) {
@@ -189,8 +247,7 @@ function rest() {
   }
 }
 const zone = $('stick');
-zone.addEventListener('pointerdown', (e) => {
-  if (stick !== null) return;
+function grab(e) {
   stick = e.pointerId;
   try {
     zone.setPointerCapture(e.pointerId);
@@ -199,11 +256,16 @@ zone.addEventListener('pointerdown', (e) => {
   }
   const b = $('base');
   b.style.transform = '';
-  const r = b.getBoundingClientRect();
-  ox = e.clientX;
-  oy = e.clientY;
+  const r = b.getBoundingClientRect(),
+    o = stickOrigin(e.clientX, e.clientY, zone.getBoundingClientRect());
+  ox = o.x;
+  oy = o.y;
   b.style.transform = `translate(${ox - r.left - r.width / 2}px,${oy - r.top - r.height / 2}px)`;
   move(e);
+}
+zone.addEventListener('pointerdown', (e) => {
+  lastDown = e;
+  if (stick === null) grab(e);
 });
 function move(e) {
   if (e.pointerId !== stick) return;
@@ -229,24 +291,56 @@ function move(e) {
     send();
   }
 }
-zone.addEventListener('pointermove', move);
+zone.addEventListener('pointermove', (e) => {
+  // A thumb still down after an interruption or a rotation picks the stick back up where it is.
+  if (stick === null && e.buttons) grab(e);
+  else move(e);
+});
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'])
   zone.addEventListener(t, (e) => {
     if (e.pointerId === stick) rest();
   });
-for (const [id, k] of [
-  ['jump', 'j'],
-  ['fight', 'a'],
-]) {
-  const b = $(id);
-  b.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    st[k]++;
-    send();
-    b.classList.add('down');
+// Phones sometimes swallow a pointerup (calls, notifications). The live touch list is the truth, so a lost one can't jam the stick.
+const onStick = (e) => [...e.touches].filter((t) => t.target === zone).length;
+for (const t of ['touchend', 'touchcancel'])
+  document.addEventListener(t, (e) => {
+    if (stick !== null && !onStick(e)) rest();
   });
-  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => b.classList.remove('down'));
-}
+zone.addEventListener('touchstart', (e) => {
+  if (stick !== null && lastDown && lastDown.pointerId !== stick && onStick(e) === 1) {
+    rest();
+    grab(lastDown);
+  }
+});
+// Buttons: a near miss counts for the closest one, and a thumb rolling from one onto the other presses both.
+const press = (id, k) => {
+  held.set(id, k);
+  st[k]++;
+  send();
+  lit();
+};
+const spots = () =>
+  Object.entries(BTN).map(([k, id]) => {
+    const b = $(id),
+      r = b.getBoundingClientRect();
+    return { k, x: r.left + r.width / 2, y: r.top + r.height / 2, r: b.offsetWidth / 2 };
+  });
+$('btns').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  const on = e.target.id,
+    k = on === BTN.j ? 'j' : on === BTN.a ? 'a' : nearest(e.clientX, e.clientY, spots(), 2);
+  if (k) press(e.pointerId, k);
+});
+$('btns').addEventListener('pointermove', (e) => {
+  if (!held.has(e.pointerId)) return;
+  const k = nearest(e.clientX, e.clientY, spots(), 1);
+  if (k && k !== held.get(e.pointerId)) press(e.pointerId, k);
+});
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'])
+  $('btns').addEventListener(t, (e) => {
+    held.delete(e.pointerId);
+    lit();
+  });
 setInterval(() => {
   if (document.body.classList.contains('pad') && net) {
     st.seq++;
@@ -261,8 +355,16 @@ document.addEventListener(
   },
   { passive: false },
 );
-let lock;
+// Stops the iOS magnifier, double-tap zoom and edge swipes at the source. Pointer events still arrive.
+$('s-pad').addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+addEventListener('popstate', () => {
+  if (document.body.classList.contains('pad')) history.pushState({ pad: 1 }, '');
+});
+matchMedia('(orientation: portrait)').addEventListener('change', rest);
+let lock,
+  asked = 0;
 async function wake() {
+  asked = Date.now();
   try {
     lock = await navigator.wakeLock?.request('screen');
   } catch {
@@ -270,9 +372,20 @@ async function wake() {
   }
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && net) wake();
-  else rest();
+  if (!document.hidden) {
+    if (net) wake();
+    return;
+  }
+  keep('bb-n', `${st.j}|${st.a}`);
+  rest(true);
+  if (document.body.classList.contains('pad')) for (let i = 0; i < 3; i++) send(); // the page may freeze now, so make sure "let go" gets through
+});
+addEventListener('pagehide', () => keep('bb-n', `${st.j}|${st.a}`));
+// The phone can refuse or drop the keep-awake request; ask again on a later tap.
+addEventListener('pointerup', () => {
+  if (net && (!lock || lock.released) && Date.now() - asked > 5000) wake();
 });
 addEventListener('blur', rest);
 window.__pad = st;
 show('s-join');
+if (keep('bb-in') && keep('bb-in') === $('code').value && $('name').value) join(); // refreshed mid-game: straight back in
