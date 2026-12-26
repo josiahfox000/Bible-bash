@@ -412,6 +412,23 @@ export function createView({ quiet = false } = {}) {
       if (f === o.star) continue;
       drawFighter(g, f, c);
     }
+    if (sim.hz.kind === 'dark') {
+      // drawn under shots, waves and sparks, so blows light up the dark
+      const t = sim.hz.t,
+        a = Math.max(0, t < 60 ? t / 170 : Math.min(0.955, 0.35 + (t - 60) / 33, (560 - t) / 20));
+      g.save();
+      g.globalAlpha = a;
+      R(g, '#030108', -20, -20, W + 40, H + 40);
+      g.restore();
+      if (a > 0.6) {
+        for (const s of [...sim.floor.filter((q) => !q.gone), ...sim.plats]) R(g, '#3c3260', s.x, s.y, s.w, 1);
+        for (const it of sim.items)
+          if (it.type === 'ark') drawItem(g, it, c, RARE.legendary);
+          else R(g, RARE[WEAPONS[it.type].rarity], it.x - 2, it.y - 13, 5, 5);
+        for (const f of order)
+          if ((f.st === 'play' || f.st === 'descend') && f !== o.star) drawFighter(g, f, c, { outline: byId[f.id].color });
+      }
+    }
     for (const b of sim.beasts)
       put(g, beast(b.k, ((c + (b.ph | 0)) >> 1) & 7).c, b.x, b.y - Math.abs(Math.sin((c + b.ph) * 0.3)) * 3, b.d);
     for (const s of sim.shots) rot(g, arrow(), 'arrow', 10, 3, s.x, s.y, Math.atan2(s.vy, Math.abs(s.vx)), s.vx < 0);
@@ -503,15 +520,6 @@ export function createView({ quiet = false } = {}) {
             R(g, '#fff', e.x + s * (8 + i * 2) + Math.sin(e.t * 0.15) * 4, y + 6 - i * (f ? 1.4 : 0.2), 2, 6 - i);
         g.restore();
       }
-    }
-    if (sim.dark) {
-      const t = sim.hz.t;
-      g.save();
-      g.globalAlpha = Math.min(0.955, (t - 60) / 20, (560 - t) / 20 + 0.2);
-      R(g, '#030108', -20, -20, W + 40, H + 40);
-      g.restore();
-      for (const f of order) if (f.st === 'play' && f !== o.star) drawFighter(g, f, c, { outline: byId[f.id].color });
-      for (const it of sim.items) R(g, RARE[WEAPONS[it.type].rarity], it.x - 1, it.y - 12, 3, 3);
     }
     if (!o.zoom)
       for (const f of sim.f)

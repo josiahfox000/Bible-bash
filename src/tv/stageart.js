@@ -40,12 +40,21 @@ export function npc(g, id, key, x, y, face = 1, tint = 0) {
   return s;
 }
 const animal = (g, k, ph, x, y, face, dim = 0) => {
-  const s = beast(k, ph);
+  // dimmed copies are cached: canvas filters are far too slow to run every frame
+  const s = once(`an${k}${ph}|${dim}`, () => {
+    const b = beast(k, ph).c;
+    return art(b.width, b.height, (q) => {
+      q.drawImage(b, 0, 0);
+      if (!dim) return;
+      q.globalCompositeOperation = 'source-atop';
+      q.globalAlpha = 1 - dim;
+      R(q, '#000', 0, 0, b.width, b.height);
+    });
+  });
   g.save();
   g.translate(Math.round(x), Math.round(y));
   if (face < 0) g.scale(-1, 1);
-  if (dim) g.filter = `brightness(${dim})`;
-  g.drawImage(s.c, -OX, -OY);
+  g.drawImage(s, -OX, -OY);
   g.restore();
 };
 const rock = (g, x, y, w, h, c, seed, top) => {
@@ -467,6 +476,18 @@ export function drawBack(g, m, c, sim = null) {
           y = 104 - u * (0.6 + hash(i + 2));
         dove(g, x, y, c + i * 3);
       }
+    if (hz?.kind === 'tables' && hz.t < 150) {
+      // light pours in from the side He is about to enter
+      const u = Math.min(1, hz.t / 60, (150 - hz.t) / 40);
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = 0.1 * u;
+      for (let i = 1; i < 8; i++) {
+        const w = i * 16 * u + Math.sin(c * 0.1 + i) * 3;
+        R(g, '#ffd880', hz.dir > 0 ? 0 : W - w, 30, w, 264);
+      }
+      g.restore();
+    }
     for (let i = 0; i < 24; i++)
       R(g, '#ffe8b0', (hash(i) * W + c * 0.1) % W, 60 + (hash(i + 5) * 200 + Math.sin(c * 0.01 + i) * 14), 1, 1);
   } else {
@@ -514,6 +535,10 @@ export function drawBack(g, m, c, sim = null) {
       const s = npc(g, id, 'w' + ((c >> 3) & 7), x, y, turn ? -1 : 1, 0.42);
       k?.(x, y, turn ? -1 : 1, s);
     };
+    g.save(); // they walk by outside, so only the barn opening shows them
+    g.beginPath();
+    g.rect(126, 0, 388, H);
+    g.clip();
     if (Math.floor(c / cyc) % 4 < 2) {
       ['king1', 'king2', 'king3'].forEach((id, i) => {
         go(id, i * 72, 240, (x, y, d) => {
@@ -535,6 +560,7 @@ export function drawBack(g, m, c, sim = null) {
         animal(g, 'sheep', (c >> 3) & 7, cx, 241, turn ? -1 : 1, 0.6);
       }
     }
+    g.restore();
     npc(g, 'mary', c % 500 < 250 ? 'kneel' : 'kneel2', 286, 264, 1, 0.12);
     npc(g, 'joseph', c % 600 < 400 ? 'fold' : 'gift', 360, 262, -1, 0.12);
     g.save();
@@ -590,8 +616,8 @@ export function drawStage(g, m, sim) {
     g.drawImage(a, s.x + j, s.y + (s.dy || 0));
     if (warn && (sim.clock >> 3) & 1) {
       g.save();
-      g.globalAlpha = 0.4;
-      R(g, '#ff3018', s.x, s.y, s.w, 5);
+      g.globalAlpha = 0.65;
+      R(g, '#ff3018', s.x, s.y, s.w, 8);
       g.restore();
       for (let k = 0; k < 3; k++)
         line(g, '#12060f', s.x + s.w * (0.2 + k * 0.3), s.y, s.x + s.w * (0.25 + k * 0.3) + 6, s.y + sim.hz.t * 0.3, 2);

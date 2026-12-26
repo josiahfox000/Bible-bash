@@ -147,6 +147,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   const alive = () => sim.f.filter((f) => f.st !== 'out');
   sim.alive = alive;
   const playing = (f) => f.st === 'play';
+  const firm = (q) => !q.gone && !(sim.hz.kind === 'quake' && sim.hz.segs.includes(q)); // floor that is here to stay
 
   function surfaces() {
     const s = [];
@@ -208,6 +209,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (a.length <= 1 && !sim.over) {
       sim.over = true;
       sim.winner = a[0] || null;
+      windDown();
       emit('finish', { pid: a[0]?.pid });
     }
   }
@@ -433,7 +435,10 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
         f.st = 'descend';
         f.act = 'descend';
         f.t = 0;
-        f.x = rand(170, 470);
+        for (let i = 0; i < 40; i++) {
+          f.x = rand(170, 470);
+          if (sim.floor.some((q) => firm(q) && f.x > q.x + 8 && f.x < q.x + q.w - 8)) break; // never drop in over a hole
+        }
         f.y = 60;
         f.vx = f.vy = 0;
         f.hp = HP;
@@ -585,18 +590,22 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
             if (o !== p.by && Math.abs(o.x - p.x) < q.r + 8 && p.y > o.y - 44 && p.y - q.h < o.y && !p.hits?.has(o)) {
               (p.hits ||= new Set()).add(o);
               const big = p.type === 'table';
+              if (big && o.cd.table > sim.clock) continue; // one table each per flip, or nobody survives
               if (
                 hit(o, {
                   dmg: big ? 28 : 8,
-                  kb: big ? 9.5 : 3.6,
+                  kb: big ? 7 : 3.6,
                   dir: Math.sign(p.vx) || 1,
                   by: p.by,
                   srcX: p.x - p.vx * 4,
                   kind: 'thudhit',
                   heavy: big,
-                }) &&
-                !big
+                })
               ) {
+                if (big) {
+                  o.cd.table = sim.clock + 150;
+                  continue;
+                }
                 p.vx *= -0.3;
                 if (--p.hp <= 0) {
                   breakProp(p);
@@ -638,7 +647,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   }
   function stepItems(surf) {
     const spots = () => {
-      const s = [...sim.floor.filter((q) => !q.gone), ...sim.plats];
+      const s = [...sim.floor.filter(firm), ...sim.plats];
       const q = s[Math.floor(R() * s.length)];
       return [rand(q.x + 14, q.x + q.w - 14), q.y];
     };
@@ -755,11 +764,25 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     sim.hz.kind = null;
     sim.hz.next = sim.clock + rand(900, 1500);
   };
+  // The match just ended: cancel a hazard that has not struck yet, lift the darkness, let the rest run out.
+  function windDown() {
+    const h = sim.hz;
+    if (h.kind === 'dark' && h.t >= 60) h.t = Math.max(h.t, 540);
+    else if (h.t < { quake: 160, dark: 60, tables: 90, stampede: 130 }[h.kind]) h.kind = null;
+    sim.rumble = 0;
+  }
+  // Clear the stage for the winner's moment.
+  sim.calm = () => {
+    sim.hz.kind = null;
+    sim.dark = sim.rumble = 0;
+    sim.jesus = null;
+    sim.beasts.length = 0;
+  };
   function stepHazard() {
     const h = sim.hz;
     sim.rumble = 0;
     if (!h.kind) {
-      if (sim.clock >= h.next) start(map === 'temple' ? 'tables' : map === 'manger' ? 'stampede' : R() < 0.5 ? 'quake' : 'dark');
+      if (!sim.over && sim.clock >= h.next) start(map === 'temple' ? 'tables' : map === 'manger' ? 'stampede' : R() < 0.5 ? 'quake' : 'dark');
       return;
     }
     const t = ++h.t;
@@ -778,24 +801,28 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
           s.dy = Math.min(170, s.dy + s.vy);
         }
       if (t >= 740) {
-        for (const s of h.segs) s.dy = 170 * Math.max(0, 1 - (t - 740) / 20);
+        for (const s of h.segs) {
+          s.dy = 170 * Math.max(0, 1 - (t - 740) / 20);
+          // the rising slab carries up anyone still in the hole
+          for (const f of sim.f)
+            if (playing(f) && f.x > s.x - 6 && f.x < s.x + s.w + 6 && f.y > s.y + s.dy) {
+              f.y = s.y + s.dy;
+              f.vy = t === 760 ? -7 : 0;
+              f.jumps = Math.min(f.jumps, 1);
+            }
+        }
         sim.rumble = 1;
       }
       if (t === 760) {
         for (const s of h.segs) {
           s.dy = 0;
           s.gone = false;
-          for (const f of sim.f)
-            if (playing(f) && f.x > s.x - 6 && f.x < s.x + s.w + 6 && f.y > s.y && f.y < s.y + 34) {
-              f.y = s.y;
-              f.vy = -7;
-            }
         }
         emit('slab', { segs: h.segs.map((s) => s.x + s.w / 2) });
         done();
       }
     } else if (h.kind === 'dark') {
-      sim.dark = t < 60 ? 0 : t < 540 ? 1 : 0;
+      sim.dark = t < 60 ? 0 : 1;
       if (t === 60) emit('darkfall');
       if (t >= 560) {
         sim.dark = 0;
@@ -845,7 +872,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
             hit(o, { dmg: 40, kb: 3.4, dir: b.d, up: 0.35, srcX: b.x - b.d * 20, kind: 'trample', heavy: false });
           }
         for (const p of [...sim.props])
-          if (Math.abs(p.x - b.x) < 18 && Math.abs(p.y - b.y) < 6 && !p.fly) hitProp(p, b.d, 7, null);
+          if (Math.abs(p.x - b.x) < 18 && Math.abs(p.y - b.y) < 6 && !p.fly) breakProp(p); // trampled flat, not thrown at whoever is jumping
         if ((b.x < -240 && b.d < 0) || (b.x > W + 240 && b.d > 0)) sim.beasts.splice(sim.beasts.indexOf(b), 1);
       }
       if (t > 140 && !sim.beasts.length) done();
@@ -860,7 +887,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     }
     sim.clock++;
     const surf = surfaces();
-    if (!sim.over) stepHazard();
+    stepHazard();
     for (const f of sim.f) stepFighter(f, inputs[f.pid] || (f.lj === null ? NONE : { x: 0, d: 0, j: f.lj, a: f.la }), surf);
     stepProps(surf);
     if (!sim.over) stepItems(surf);
