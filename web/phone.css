@@ -360,7 +360,8 @@ input::placeholder {
     right: 34px;
   }
 }
-#net {
+#net,
+#tvgone {
   position: fixed;
   z-index: 9;
   top: env(safe-area-inset-top);

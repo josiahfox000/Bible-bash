@@ -17,7 +17,10 @@ export function phoneLink({ sendOffer, onAnswer, onState }) {
     id = 0,
     timer,
     open = false,
-    tries = 0;
+    tries = 0,
+    dead = false,
+    unanswered = 0,
+    since = 0; // a data channel stays "open" long after the wifi drops, so the TV answers every message and silence means it's down
   const set = (o) => {
     if (o !== open) {
       open = o;
@@ -32,17 +35,21 @@ export function phoneLink({ sendOffer, onAnswer, onState }) {
       /* already closed */
     }
     set(false);
-    if (++tries > 6 || !window.RTCPeerConnection) return;
+    unanswered = 0;
+    if (dead || ++tries > 6 || !window.RTCPeerConnection) return;
     const my = (id = Date.now());
+    let me;
     try {
-      pc = new RTCPeerConnection(ICE);
-      const me = pc;
+      me = pc = new RTCPeerConnection(ICE);
       dc = pc.createDataChannel('pad', { ordered: false, maxRetransmits: 0 });
       dc.onopen = () => {
         if (me === pc) {
           tries = 0;
           set(true);
         }
+      };
+      dc.onmessage = () => {
+        if (me === pc) unanswered = 0;
       };
       dc.onclose = () => {
         if (me === pc) {
@@ -61,7 +68,7 @@ export function phoneLink({ sendOffer, onAnswer, onState }) {
         9000 + tries * 4000,
       );
     } catch {
-      timer = setTimeout(dial, 5000);
+      if (me === pc) timer = setTimeout(dial, 5000); // a newer dial may already be running
     }
   }
   onAnswer(async (a) => {
@@ -74,11 +81,18 @@ export function phoneLink({ sendOffer, onAnswer, onState }) {
   });
   dial();
   return {
+    // true: sent, and the TV is answering. false: also send it another way.
     send(str) {
       if (open && dc.readyState === 'open') {
         try {
           dc.send(str);
-          return true;
+          if (!unanswered++) since = Date.now();
+          const quiet = unanswered > 4 ? Date.now() - since : 0;
+          if (quiet > 3000 && unanswered > 30) {
+            tries = 0;
+            dial();
+          }
+          return quiet < 250;
         } catch {
           return false;
         }
@@ -88,6 +102,10 @@ export function phoneLink({ sendOffer, onAnswer, onState }) {
     isOpen: () => open,
     redial() {
       tries = 0;
+      dial();
+    },
+    close() {
+      dead = true;
       dial();
     },
   };
@@ -107,7 +125,10 @@ export function tvLinks({ sendAnswer, onData }) {
       try {
         const pc = (pcs[pid] = new RTCPeerConnection(ICE));
         pc.ondatachannel = ({ channel }) => {
-          channel.onmessage = (e) => onData(pid, e.data);
+          channel.onmessage = (e) => {
+            onData(pid, e.data);
+            if (channel.readyState === 'open') channel.send('1');
+          };
         };
         await pc.setRemoteDescription({ type: 'offer', sdp: o.sdp });
         await pc.setLocalDescription(await pc.createAnswer());

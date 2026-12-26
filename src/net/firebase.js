@@ -25,6 +25,8 @@ import {
 import { phoneLink, tvLinks } from './rtc.js';
 let ctx;
 const key = (code) => `rooms/BB-${code}`;
+const oops = (what) => (e) => console.error(`Firebase refused ${what}:`, e.message);
+const GONE = JSON.stringify({ g: 'bb', gone: 1 }); // left behind when the TV disconnects, so phones can say so
 async function init(config) {
   if (ctx) return ctx;
   const app = initializeApp(config),
@@ -55,19 +57,33 @@ export async function openHost(code, config) {
   if (h.exists() && h.val() !== uid) throw new Error('room_taken');
   await set(ref(db, `${room}/host`), uid);
   await set(ref(db, `${room}/created`), serverTimestamp());
-  await remove(ref(db, `${room}/public`));
+  const pub = ref(db, `${room}/public`);
+  await remove(pub);
   let onIntent = () => {},
     onPresence = () => {},
     onInput = () => {},
     last = '';
   const links = tvLinks({
     sendAnswer: (pid, a) => set(ref(db, `${room}/private/${pid}`), { json: JSON.stringify(a) }),
-    onData: (pid, s) => onInput(pid, s),
+    onData: (pid, s) => {
+      heard[pid] = Date.now();
+      if (!said[pid]) check(pid);
+      onInput(pid, s);
+    },
   });
+  // A phone is here if Firebase says so, or if its direct link is still talking after its Firebase connection dropped.
+  const here = new Set(),
+    heard = {},
+    said = {};
+  const check = (pid, sure) => {
+    const on = here.has(pid) || Date.now() - heard[pid] < 1500;
+    if (sure || on !== !!said[pid]) onPresence(pid, (said[pid] = on));
+  };
   const lastIn = {};
   const pres = (snap) => {
     const v = snap.val() || {};
-    onPresence(snap.key, true);
+    here.add(snap.key);
+    check(snap.key, true);
     if (v.in && v.in !== lastIn[snap.key]) {
       lastIn[snap.key] = v.in;
       onInput(snap.key, v.in);
@@ -79,23 +95,35 @@ export async function openHost(code, config) {
       const json = JSON.stringify(d);
       if (json === last) return;
       last = json;
-      set(ref(db, `${room}/public`), { json });
+      set(pub, { json }).catch(oops('the room update'));
     },
     links,
     start() {
       onChildAdded(ref(db, `${room}/intents`), (s) => {
         const v = s.val();
-        remove(s.ref);
+        remove(s.ref).catch(oops('a tidy-up'));
         try {
           onIntent(v.pid, JSON.parse(v.json));
         } catch {
           /* ignore a bad message */
         }
+        // a message left by a phone that has since closed must not leave a ghost everyone waits for
+        if (v?.pid && !here.has(v.pid)) setTimeout(() => check(v.pid, true), 5000);
+      });
+      onValue(ref(db, '.info/connected'), (s) => {
+        if (s.val()) onDisconnect(pub).set({ json: GONE }).catch(oops('the goodbye note'));
+      });
+      onValue(pub, (s) => {
+        if (s.val()?.json === GONE && last) set(pub, { json: last }).catch(oops('the room update'));
       });
       const P = ref(db, `${room}/presence`);
-      onChildAdded(P, pres);
+      onChildAdded(P, pres, oops('reading phones'));
       onChildChanged(P, pres);
-      onChildRemoved(P, (s) => onPresence(s.key, false));
+      onChildRemoved(P, (s) => {
+        here.delete(s.key);
+        check(s.key);
+      });
+      setInterval(() => Object.keys(heard).forEach((pid) => check(pid)), 1000);
     },
     onIntent(cb) {
       onIntent = cb;
@@ -118,37 +146,51 @@ export async function openPlayer(code, config) {
     me = ref(db, `${room}/presence/${uid}`);
   let link = null,
     offer = null,
+    dbState = '',
     lastIn = '',
     lastAt = 0,
     timer = null,
     pend = null,
     connected = false,
+    first = true,
+    closed = false,
     onNet = () => {};
-  onValue(ref(db, '.info/connected'), (s) => {
-    const was = connected;
-    connected = s.val() === true;
-    onNet(connected);
-    if (connected)
-      onDisconnect(me)
-        .remove()
-        .then(() => set(me, { on: true, ...(offer ? { rtc: offer } : {}) }));
-    if (connected && was === false && link && !link.isOpen()) link.redial();
-  });
+  const offs = [],
+    write = (v) => closed || update(me, { on: true, ...v }).catch(oops('this phone'));
+  // "at" makes every hello a change, so the TV always hears it
+  const hello = () => {
+    if (closed) return;
+    const v = { on: true, at: Date.now() };
+    if (offer) v.rtc = offer;
+    if (pend) v.in = pend;
+    set(me, v).catch(oops('this phone'));
+  };
+  offs.push(
+    onValue(ref(db, '.info/connected'), (s) => {
+      connected = s.val() === true;
+      onNet(connected);
+      if (!connected) return;
+      onDisconnect(me).remove().then(hello).catch(oops('this phone'));
+      if (!first && !link.isOpen()) link.redial();
+      first = false;
+    }),
+  );
   link = phoneLink({
     sendOffer: (o) => {
       offer = o;
-      update(me, { on: true, rtc: o });
+      write({ rtc: o });
     },
-    onAnswer: (cb) => onValue(ref(db, `${room}/private/${uid}`), (s) => s.val() && cb(JSON.parse(s.val().json))),
+    onAnswer: (cb) => offs.push(onValue(ref(db, `${room}/private/${uid}`), (s) => s.val() && cb(JSON.parse(s.val().json)))),
   });
   const viaDb = (str) => {
     pend = str;
     const go = () => {
       timer = null;
+      if (!connected) return; // on reconnecting, hello() sends the newest one instead of a backlog
       if (pend && pend !== lastIn) {
         lastIn = pend;
         lastAt = Date.now();
-        update(me, { on: true, in: pend });
+        write({ in: pend });
       }
     };
     const wait = 33 - (Date.now() - lastAt);
@@ -157,17 +199,49 @@ export async function openPlayer(code, config) {
       go();
     } else if (!timer) timer = setTimeout(go, wait);
   };
+  // The same phone in two tabs (scanned the code twice) would fight itself over the link: the newest tab wins.
+  // The older one goes quiet, leaving the entry they share alone.
+  let onRoom = () => {};
+  const tabs = window.BroadcastChannel && new BroadcastChannel('bb-tabs');
+  if (tabs) {
+    tabs.postMessage(uid);
+    tabs.onmessage = ({ data }) => {
+      if (data !== uid || closed) return;
+      onRoom({ g: 'bb', taken: 1 });
+      closed = true;
+      tabs.close();
+      clearTimeout(timer);
+      link.close();
+      for (const off of offs) off();
+      onDisconnect(me).cancel().catch(oops('this phone'));
+    };
+  }
   return {
     pid: uid,
     send(m) {
-      push(ref(db, `${room}/intents`), { pid: uid, json: JSON.stringify(m) });
+      push(ref(db, `${room}/intents`), { pid: uid, json: JSON.stringify(m) }).catch(oops('a tap'));
     },
+    // Direct link first. Through Firebase, only send changes, plus twice a second while the stick is held.
     input(str, repeat) {
-      if (link.send(str)) return;
-      if (!repeat) viaDb(str);
+      if (link.send(str)) {
+        dbState = '';
+        return;
+      }
+      const state = str.slice(str.indexOf('|'));
+      if (repeat && state === dbState && (state.startsWith('|0|0|') || Date.now() - lastAt < 500)) return;
+      dbState = state;
+      viaDb(str);
     },
     onPublic(cb) {
-      onValue(ref(db, `${room}/public`), (s) => s.val() && cb(JSON.parse(s.val().json)));
+      onRoom = cb;
+      const got = (s) => {
+        if (!s.val()) return;
+        const d = JSON.parse(s.val().json);
+        // The TV thinks we left, but we're here: an old connection or another tab timed out and took our entry with it.
+        if (connected && d.players?.some((p) => p.pid === uid && !p.on)) hello();
+        cb(d);
+      };
+      offs.push(onValue(ref(db, `${room}/public`), got, oops('reading the room')));
     },
     onNet(cb) {
       onNet = cb;

@@ -147,6 +147,8 @@ for (const m of MAPS) {
   b.onclick = () => net.send({ t: 'vote', id: m.id });
   $('maps').append(b);
 }
+let retry,
+  wasPad = false;
 let thumbs = false;
 const paintMaps = () => {
   if (thumbs) return;
@@ -158,7 +160,16 @@ $('ready').onclick = () => {
 };
 $('swap').onclick = () => net.send({ t: 'swap' });
 function onRoom(r) {
-  if (r?.g !== 'bb') return;
+  if (r?.g !== 'bb' || !net) return;
+  if (r.taken) {
+    show('s-join');
+    net = me = room = null;
+    $('go').disabled = false;
+    err('You are playing in another tab. Tap to play here instead');
+    return;
+  }
+  $('tvgone').hidden = !r.gone;
+  if (r.gone) return clearTimeout(retry);
   room = r;
   me = r.players.find((p) => p.pid === net.pid) || null;
   if (!me) {
@@ -171,6 +182,8 @@ function onRoom(r) {
       lastJoin = Date.now();
       net.send({ t: 'join', name });
     }
+    clearTimeout(retry);
+    retry = setTimeout(() => !me && onRoom(room), 3000); // the room may never change again, so don't wait for it to
     return;
   }
   keep('bb-in', netCode);
@@ -342,10 +355,12 @@ for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'])
     lit();
   });
 setInterval(() => {
-  if (document.body.classList.contains('pad') && net) {
+  const pad = document.body.classList.contains('pad') && !!net;
+  if (pad) {
     st.seq++;
-    net.input(pack(st), true);
+    net.input(pack(st), wasPad); // the first one always goes, so the TV knows where the counters stand before the first punch
   }
+  wasPad = pad;
 }, 50); // repeats over the direct link in case a packet drops
 for (const t of ['gesturestart', 'contextmenu', 'dblclick']) document.addEventListener(t, (e) => e.preventDefault());
 document.addEventListener(
