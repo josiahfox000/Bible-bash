@@ -1,12 +1,14 @@
-"""Announcer lines. Usage: make_voice.py <kokoro model dir> <shard> <shards>"""
+"""Announcer lines. Usage: make_voice.py <kokoro model dir> <shard> <shards> [names to redo...]
+
+Respellings are for the voice model, checked against its phonemes: tetelestai = teh-TELL-is-tie, golgotha = GAHL-gah-thuh."""
 import sys, numpy as np, sherpa_onnx
 from scipy.signal import resample
 from audio_lib import *
 M, shard, shards = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 LINES = {
  'title': 'Bible! Bash!', 'choose': 'Choose! your! disciple!', 'vote': 'Choose! your! battleground!',
- 'three': 'Three!', 'two': 'Two!', 'one': 'One!', 'fight': 'Fight!', 'tetelestai': 'Teh-tell-ess-tie!',
- 'golgotha': 'Golgotha!', 'temple': 'The Temple!', 'manger': 'The Manger!',
+ 'three': 'Three!', 'two': 'Two!', 'one': 'One!', 'fight': 'Fight!', 'tetelestai': 'To tellestai!',
+ 'golgotha': 'Golgothah!', 'temple': 'The Temple!', 'manger': 'The Manger!',
  'stampede': 'Stampede!', 'earthquake': 'Earthquake!', 'darkness': 'Darkness falls!', 'tables': 'Not in my house!',
  'ark': 'Do not touch the Ark!', 'smote': 'Smitten!', 'final': 'Final two!',
  'peter': 'Peter!', 'andrew': 'Andrew!', 'james': 'James! Son of Thunder!', 'john': 'John!', 'philip': 'Philip!',
@@ -17,7 +19,7 @@ cfg = sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(
   kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(model=f'{M}/model.onnx', voices=f'{M}/voices.bin', tokens=f'{M}/tokens.txt', data_dir=f'{M}/espeak-ng-data'), num_threads=1))
 tts = sherpa_onnx.OfflineTts(cfg)
 for i, (k, text) in enumerate(LINES.items()):
-    if i % shards != shard: continue
+    if i % shards != shard or (sys.argv[4:] and k not in sys.argv[4:]): continue
     a = tts.generate(text, sid=5, speed=1.05)
     x = np.array(a.samples); idx = np.where(np.abs(x) > 0.01)[0]; x = x[max(0, idx[0] - 200):idx[-1] + 1500]
     pitch = 0.80
