@@ -1,2 +1,13 @@
-import { sprite, OX, OY } from '../src/tv/rig.js'; import { FLEX } from '../src/tv/anims.js'; import { grad, circle, disc } from '../src/tv/gfx.js';
-const c = document.getElementById('c'); c.width = c.height = 60; c.style.width = c.style.height = '180px'; const g = c.getContext('2d'); g.imageSmoothingEnabled = false; grad(g, 0, 0, 60, 60, ['#5a1638', '#d3321d', '#ffb02a']); circle(g, '#ffe14a', 30, 9, 9, 2); const s = sprite('simon', 'dbl', FLEX.dbl); g.drawImage(s.c, 30 - OX, 60 - OY); window.ok = 1;
+import { sprite, OX, OY } from '../src/tv/rig.js';
+import { FLEX } from '../src/tv/anims.js';
+import { grad, circle, disc } from '../src/tv/gfx.js';
+const c = document.getElementById('c');
+c.width = c.height = 60;
+c.style.width = c.style.height = '180px';
+const g = c.getContext('2d');
+g.imageSmoothingEnabled = false;
+grad(g, 0, 0, 60, 60, ['#5a1638', '#d3321d', '#ffb02a']);
+circle(g, '#ffe14a', 30, 9, 9, 2);
+const s = sprite('simon', 'dbl', FLEX.dbl);
+g.drawImage(s.c, 30 - OX, 60 - OY);
+window.ok = 1;

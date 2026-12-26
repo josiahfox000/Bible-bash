@@ -3,3 +3,4 @@ dist
 tests/e2e/shots
 *-debug.log
 tools/__pycache__
+.claude/worktrees
