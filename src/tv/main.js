@@ -205,6 +205,7 @@ function tick() {
     for (const e of S.sim.drain()) S.view.on(e, S.sim);
     S.view.step(S.sim);
   } else if (S.mode === 'intro') {
+    S.view.idle();
     const n = Math.floor((S.t - 110) / 48);
     if (n !== S.cd && n >= 0) {
       S.cd = n;
@@ -225,6 +226,7 @@ function tick() {
     S.view.step(S.sim);
     if (S.sim.over) {
       P.finish();
+      S.sim.calm();
       S.mode = 'finish';
       S.t = 0;
       au.slowMusic(0.45);
@@ -258,9 +260,19 @@ function tick() {
       S.sim.dark = 0;
       S.sim.jesus = null;
       S.sim.rumble = 0;
+      S.sim.beasts = [];
+      for (const f of S.sim.f) if (f !== w) f.st = 'out'; // no bodies lying in the winner's spotlight
+      w.chariot = 0;
       au.sfx('angels', 0.8);
       au.say(w.id, 4);
     } else {
+      // the world settles behind the winner, who stays exactly where they are
+      const w = S.sim.winner,
+        { x, y } = w;
+      S.sim.step({});
+      S.sim.drain();
+      w.x = x;
+      w.y = y;
       S.view.step(S.sim);
       const L = 190 + SIGS[S.sim.winner.id].dur + 70;
       if (S.t >= L + 50) P.goVote();
@@ -296,6 +308,14 @@ const plate = (x, y, w, h, c = '#12080f', b = '#ffcf45') => {
   R(g, '#12080f', x - 2, y - 2, w + 4, h + 4);
   R(g, b, x - 1, y - 1, w + 2, h + 2);
   R(g, c, x, y, w, h);
+};
+// "ANN, BEN, CAT +4 MORE": as many names as fit on the bottom line
+const names = (l) => {
+  let n = l.length,
+    s;
+  do s = l.slice(0, n).join(', ') + (n < l.length ? ` +${l.length - n} MORE` : '');
+  while (tw(s) > 420 && --n > 1);
+  return s;
 };
 function drawLobby() {
   arcadeBack();
@@ -363,14 +383,11 @@ function drawLobby() {
     const s = Math.ceil((P.startAt - Date.now()) / 1000);
     m = `STARTING IN ${Math.max(1, s)}`;
   } else if (L.length < 2) m = 'NEED AT LEAST 2 PLAYERS';
-  else if (noPick.length) m = 'CHOOSING: ' + noPick.map((q) => q.name).join(', ');
+  else if (noPick.length) m = 'CHOOSING: ' + names(noPick.map((q) => q.name));
   else
     m =
       'WAITING ON: ' +
-      L.filter((q) => !q.ready)
-        .map((q) => q.name)
-        .join(', ');
-  if (tw(m) > 460) m = m.slice(0, 74) + '...';
+      names(L.filter((q) => !q.ready).map((q) => q.name));
   R(g, '#12080f', 0, 332, W, 28);
   R(g, '#ffcf45', 0, 331, W, 1);
   if (P.startAt || (S.clock >> 5) & 1 || L.length > 1) P.startAt ? big(g, m, 320, 339, 1) : text(g, m, 320, 342, '#ffe14a', 0.5);
@@ -407,12 +424,12 @@ function drawVote() {
   });
   const wait = all.filter((q) => q.on && q.ready && !q.vote).map((q) => q.name),
     sw = all.filter((q) => q.on && !q.ready).map((q) => q.name);
-  let m = wait.length ? 'WAITING ON: ' + wait.join(', ') : 'LOCKED IN!';
-  if (sw.length) m = 'CHOOSING A DISCIPLE: ' + sw.join(', ');
-  if (P.voteEnds && !P.closeAt) m += `   ${Math.max(0, Math.ceil((P.voteEnds - Date.now()) / 1000))}`;
+  let m = wait.length ? 'WAITING ON: ' + names(wait) : 'LOCKED IN!';
+  if (sw.length) m = 'CHOOSING A DISCIPLE: ' + names(sw);
   R(g, '#12080f', 0, 332, W, 28);
   R(g, '#ffcf45', 0, 331, W, 1);
-  text(g, m.slice(0, 96), 320, 342, '#ffe14a', 0.5);
+  text(g, m, 320, 342, '#ffe14a', 0.5);
+  if (P.voteEnds && !P.closeAt) big(g, String(Math.max(0, Math.ceil((P.voteEnds - Date.now()) / 1000))), 616, 338, 2);
   if (S.t < 30) {
     g.save();
     g.globalAlpha = 1 - S.t / 30;
@@ -486,8 +503,8 @@ function drawFinish() {
   R(g, '#ffcf45', 0, H - 54 * e, W, 1);
   R(g, '#ffcf45', 0, 34 * e, W, 1);
   if (u >= 1) {
-    text(g, 'LAST MAN STANDING', 320, 13, '#ffe14a', 0.5);
-    big(g, w.name, 320, H - 47, 3);
+    text(g, 'LAST DISCIPLE STANDING', 320, 13, '#ffe14a', 0.5);
+    big(g, w.name + ' WINS!', 320, H - 47, 3);
     text(g, `${byId[w.id].name} - ${byId[w.id].title}   KO${w.kos}`, 320, H - 13, byId[w.id].color, 0.5);
   }
   const L = 190 + SIGS[w.id].dur + 70;
@@ -527,6 +544,8 @@ function draw() {
         R(g, '#000', 0, 0, W, H);
         g.restore();
       }
+      text(g, 'STAND ON A WEAPON AND PRESS FIGHT TO GRAB IT', 320, 318, '#ffe14a', 0.5);
+      text(g, 'KNOCK EVERYONE OFF - 3 LIVES EACH - PRESS JUMP TWICE TO JUMP HIGHER', 320, 332, '#fff', 0.5);
       if (S.t < 108) {
         const x = S.t < 12 ? 320 - (12 - S.t) * 50 : S.t > 98 ? 320 + (S.t - 98) * 60 : 320;
         big(g, m.name, x, 110, 5);

@@ -860,11 +860,16 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     }
     sim.clock++;
     const surf = surfaces();
-    if (!sim.over) stepHazard();
+    if (!sim.over || sim.beasts.length || sim.jesus) stepHazard(); // anything mid-run finishes its run
     for (const f of sim.f) stepFighter(f, inputs[f.pid] || (f.lj === null ? NONE : { x: 0, d: 0, j: f.lj, a: f.la }), surf);
     stepProps(surf);
     if (!sim.over) stepItems(surf);
     stepShots();
+  };
+  // The match is decided: lift the darkness and cancel a warning, so everyone can see who won.
+  sim.calm = () => {
+    sim.dark = 0;
+    if (sim.hz.kind !== 'quake' && !sim.beasts.length && !sim.jesus) sim.hz.kind = null;
   };
   sim.remove = (pid) => {
     const f = sim.f.find((q) => q.pid === pid);
