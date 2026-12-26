@@ -1,7 +1,7 @@
 // The TV: runs the room, the match and all the drawing.
 import QRCode from 'qrcode';
 import { openHost } from '../net/index.js';
-import { unpack } from '../net/input.js';
+import { createPads } from '../net/input.js';
 import { createParty, VOTE_MS } from '../core/party.js';
 import { createSim } from '../core/sim.js';
 import { createBot } from '../core/bot.js';
@@ -30,14 +30,14 @@ const S = {
   net: null,
   code: '',
   qr: null,
-  inputs: {},
-  seq: {},
+  pads: createPads(),
   picked: {},
   fade: 0,
   count: 0,
   fin: 0,
   msg: '',
 };
+S.inputs = S.pads.inputs;
 window.__bb = S;
 const params = new URLSearchParams(location.search);
 function fit() {
@@ -93,21 +93,9 @@ async function openRoom(fresh) {
   S.net.onIntent((pid, m) => S.party.intent(pid, m, Date.now()));
   S.net.onPresence((pid, on) => {
     S.party.presence(pid, on, Date.now());
-    if (!on) {
-      const i = S.inputs[pid];
-      if (i) {
-        i.x = 0;
-        i.d = 0;
-      }
-    }
+    if (!on) S.pads.release(pid);
   });
-  S.net.onInput((pid, str) => {
-    const i = unpack(str);
-    if (i && !(i.seq <= S.seq[pid])) {
-      S.seq[pid] = i.seq;
-      S.inputs[pid] = i;
-    }
-  });
+  S.net.onInput((pid, str) => S.pads.take(pid, str, Date.now()));
   S.net.start();
 }
 async function begin() {
@@ -191,6 +179,7 @@ function tick() {
   const P = S.party;
   if (S.mode !== 'title') {
     P.tick(Date.now());
+    S.pads.tick(Date.now());
     for (const e of P.drain()) handle(e);
     if (S.clock % 6 === 0) S.net.publish(P.snapshot());
   }

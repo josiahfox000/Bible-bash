@@ -309,7 +309,8 @@ input::placeholder {
     width: 36vw;
   }
 }
-#net {
+#net,
+#tvgone {
   position: fixed;
   z-index: 9;
   top: env(safe-area-inset-top);
