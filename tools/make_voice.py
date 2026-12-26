@@ -9,6 +9,8 @@ LINES = {
  'title': 'Bible! Bash!', 'choose': 'Choose! your! disciple!', 'vote': 'Choose! your! battleground!',
  'three': 'Three!', 'two': 'Two!', 'one': 'One!', 'fight': 'Fight!', 'tetelestai': 'To tellestai!',
  'golgotha': 'Golgothah!', 'temple': 'The Temple!', 'manger': 'The Manger!',
+ 'redsea': 'The Red Sea!', 'babel': 'The Tower of Bayble!', 'whale': 'The Belly of the Whale!', 'den': "The Lions' Den!", 'furnace': 'The Fiery Furnace!',
+ 'walls': 'The sea is closing!', 'babble': 'Blargle shnorfin vadoobie!', 'gulp': 'Get off the tongue!', 'lions': 'Release the lions!', 'flames': 'Seven times hotter!',
  'stampede': 'Stampede!', 'earthquake': 'Earthquake!', 'darkness': 'Darkness falls!', 'tables': 'Not in my house!',
  'ark': 'Do not touch the Ark!', 'smote': 'Smitten!', 'final': 'Final two!',
  'peter': 'Peter!', 'andrew': 'Andrew!', 'james': 'James! Son of Thunder!', 'john': 'John!', 'philip': 'Philip!',

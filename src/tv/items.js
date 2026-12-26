@@ -144,6 +144,54 @@ export const cart = () =>
     }),
   );
 const P = {
+  coral: (g) => {
+    for (const [x, h] of [
+      [3, 8],
+      [7, 15],
+      [11, 11],
+      [14, 6],
+    ]) {
+      R(g, '#b02a5a', x, 18 - h, 3, h);
+      R(g, '#ff6a8a', x, 18 - h, 2, h);
+      R(g, '#ffb0a0', x, 17 - h, 2, 2);
+    }
+    R(g, '#ff6a8a', 4, 12, 11, 2);
+    R(g, '#b02a5a', 2, 16, 14, 2);
+  },
+  bricks: (g) => {
+    for (let j = 0; j < 3; j++)
+      for (let i = 0; i < 2 + (j > 0); i++) {
+        const x = 1 + i * 7.5 + (j ? 0 : 4);
+        R(g, '#6a3420', x, 1 + j * 6, 7, 5);
+        R(g, '#b5653a', x, 1 + j * 6, 7, 4);
+        R(g, '#d88a54', x, 1 + j * 6, 7, 1);
+      }
+  },
+  chest: (g) => {
+    R(g, '#8a5a2c', 1, 6, 22, 11);
+    R(g, '#b9814a', 2, 1, 20, 5);
+    R(g, '#5a361c', 1, 6, 22, 1);
+    for (const x of [3, 18]) R(g, '#ffcf45', x, 1, 3, 16);
+    R(g, '#fff2a0', 10, 6, 4, 4);
+    R(g, '#241018', 11, 7, 2, 2);
+  },
+  bones: (g) => {
+    line(g, '#cfc7a8', 2, 9, 16, 4, 2);
+    line(g, '#f2ecd2', 2, 4, 17, 9, 2);
+    disc(g, '#f2ecd2', 9, 4, 4, 3);
+    R(g, '#241018', 7, 3, 2, 2);
+    R(g, '#241018', 10, 3, 2, 2);
+  },
+  idol: (g) => {
+    R(g, '#a86a10', 2, 18, 12, 4);
+    R(g, '#ffcf45', 4, 8, 8, 10);
+    R(g, '#fff2a0', 4, 8, 2, 10);
+    disc(g, '#ffcf45', 8, 5, 4, 4);
+    R(g, '#a86a10', 5, 1, 6, 1);
+    R(g, '#d02a22', 6, 4, 1, 1);
+    R(g, '#d02a22', 9, 4, 1, 1);
+    R(g, '#a86a10', 5, 12, 6, 1);
+  },
   jar: (g) => {
     disc(g, '#b4632f', 8, 11, 6, 6);
     disc(g, '#dd8a4c', 7, 10, 4, 4.5);
@@ -236,6 +284,11 @@ const P = {
   },
 };
 const SZ = {
+  coral: [18, 19],
+  bricks: [24, 19],
+  chest: [24, 18],
+  bones: [20, 12],
+  idol: [16, 23],
   jar: [16, 18],
   urn: [18, 22],
   skull: [14, 13],
@@ -248,6 +301,11 @@ const SZ = {
 };
 export const prop = (t) => m('p' + t, () => outlined(...SZ[t], P[t]));
 export const CHUNK = {
+  coral: ['#ff6a8a', '#ffb0a0', '#b02a5a'],
+  bricks: ['#b5653a', '#d88a54', '#6a3420'],
+  chest: ['#8a5a2c', '#ffcf45', '#fff2a0'],
+  bones: ['#f2ecd2', '#cfc7a8'],
+  idol: ['#ffcf45', '#fff2a0', '#a86a10'],
   jar: ['#b4632f', '#dd8a4c', '#7a3a18'],
   urn: ['#d6dcf2', '#8a93b8', '#3f63d8'],
   skull: ['#f2ecd2', '#cfc7a8'],

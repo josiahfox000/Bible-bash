@@ -4,7 +4,14 @@ import { createSim, HP, STOCKS } from '../../src/core/sim.js';
 import { IDS } from '../../src/core/roster.js';
 const FLOOR = 294;
 function arena(n = 2, map = 'temple', o = {}) {
-  const s = createSim({ map, seed: 5, items: false, hazards: false, players: IDS.slice(0, n).map((id) => ({ pid: id, id })), ...o });
+  const s = createSim({
+    map,
+    seed: 5,
+    items: false,
+    hazards: false,
+    players: IDS.slice(0, n).map((id) => ({ pid: id, id })),
+    ...o,
+  });
   const presses = {};
   const step = (k = 1, extra = {}) => {
     for (let i = 0; i < k; i++) {
@@ -111,7 +118,22 @@ test('the shield stops a flying prop by the way it is travelling', () => {
     const { s, step, a, b } = pair(null, 14);
     a.x = 100;
     // hay knocked to the right from the left, already overlapping the defender
-    s.props.push({ id: 900, type: 'hay', x: b.x + 12, y: FLOOR, hx: 266, hy: FLOOR, vx: 2.7, vy: -2.5, hp: 2, rot: 0, vr: 0, fly: 60, by: a, ground: false });
+    s.props.push({
+      id: 900,
+      type: 'hay',
+      x: b.x + 12,
+      y: FLOOR,
+      hx: 266,
+      hy: FLOOR,
+      vx: 2.7,
+      vy: -2.5,
+      hp: 2,
+      rot: 0,
+      vr: 0,
+      fly: 60,
+      by: a,
+      ground: false,
+    });
     b.shield = 5;
     b.face = front ? -1 : 1;
     step(25);
@@ -161,7 +183,22 @@ test('FIGHT grabs the nearest item, also when standing on a table over it', () =
   assert.equal(a.weapon.type, 'sword');
   assert.equal(s.items.length, 1);
   s.items.length = 0;
-  s.props.push({ id: 902, type: 'table', x: 240, y: FLOOR, hx: 240, hy: FLOOR, vx: 0, vy: 0, hp: 1e9, rot: 0, vr: 0, fly: 0, by: null, ground: true });
+  s.props.push({
+    id: 902,
+    type: 'table',
+    x: 240,
+    y: FLOOR,
+    hx: 240,
+    hy: FLOOR,
+    vx: 0,
+    vy: 0,
+    hp: 1e9,
+    rot: 0,
+    vr: 0,
+    fly: 0,
+    by: null,
+    ground: true,
+  });
   a.y = FLOOR - 23;
   step(5);
   assert.ok(a.ground && a.y === FLOOR - 23);
@@ -183,7 +220,22 @@ test('the winner cannot be smitten by the ark after the fight is over', () => {
 test('a chariot rolling past a table bumps it once, not every frame', () => {
   const { s, step, a } = pair();
   s.f[1].x = 100;
-  s.props.push({ id: 903, type: 'table', x: 290, y: FLOOR, hx: 290, hy: FLOOR, vx: 0, vy: 0, hp: 1e9, rot: 0, vr: 0, fly: 0, by: null, ground: true });
+  s.props.push({
+    id: 903,
+    type: 'table',
+    x: 290,
+    y: FLOOR,
+    hx: 290,
+    hy: FLOOR,
+    vx: 0,
+    vy: 0,
+    hp: 1e9,
+    rot: 0,
+    vr: 0,
+    fly: 0,
+    by: null,
+    ground: true,
+  });
   a.chariot = 300;
   step(30);
   assert.equal(s.drain().filter((e) => e.t === 'thud').length, 1);
@@ -212,7 +264,10 @@ test('KO credit: last person to hit you, not for the ark, not for an old hit', (
     w.step();
   };
   assert.equal(go(fall), 1);
-  assert.equal(go((w) => (w.step(430), fall(w))), 0);
+  assert.equal(
+    go((w) => (w.step(430), fall(w))),
+    0,
+  );
   assert.equal(
     go((w) => {
       drop(w.s, 'ark', w.b.x);

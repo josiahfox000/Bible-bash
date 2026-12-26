@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSim, rng, PROPS } from '../../src/core/sim.js';
 import { IDS, MAPS } from '../../src/core/roster.js';
+import { HAZARDS } from '../../src/core/hazards.js';
 const I = (o = {}) => ({ x: 0, d: 0, j: 0, a: 0, ...o });
 
 // Three styles of random player: masher, runner, and edge-hugger who keeps diving off and coming back.
@@ -32,10 +33,13 @@ function fuzz(map, seed, steps, bad) {
   const sim = createSim({ map, seed, players: IDS.slice(0, n).map((id) => ({ pid: id, id })) });
   const M = sim.f.map((_, i) => monkey(R, i % 3));
   const air = sim.f.map(() => 0);
-  const say = (w, f) => bad(`${map} seed ${seed} step ${sim.clock} ${w} ${f ? JSON.stringify({ x: f.x, y: f.y, vx: f.vx, vy: f.vy, st: f.st, stun: f.stun, t: f.type }) : ''}`);
+  const say = (w, f) =>
+    bad(
+      `${map} seed ${seed} step ${sim.clock} ${w} ${f ? JSON.stringify({ x: f.x, y: f.y, vx: f.vx, vy: f.vy, st: f.st, stun: f.stun, t: f.type }) : ''}`,
+    );
   for (let i = 0; i < steps && !sim.over; i++) {
     for (const f of sim.f) if (f.st !== 'out') f.stocks = 3; // keep everyone in, so every run is a long one
-    if (i % 2000 === 0) sim.startHazard(map === 'golgotha' ? (i % 4000 ? 'dark' : 'quake') : map === 'temple' ? 'tables' : 'stampede');
+    if (i % 2000 === 0) sim.startHazard(HAZARDS[map][(i / 2000) % HAZARDS[map].length]);
     const pre = sim.f.map((f) => ({ ...f }));
     const pp = new Map(sim.props.map((p) => [p, { ...p }]));
     const floor = sim.floor.filter((s) => !s.gone);
@@ -55,8 +59,9 @@ function fuzz(map, seed, steps, bad) {
       if (f.st !== 'play') return;
       if (f.stun > 60 || f.dur > 60) say('stuck in a state', f);
       if (f.x < -46 || f.x > 686 || f.y > 406 || f.y < -260) say('out of world', f);
-      const lifted = sim.hz.kind === null && ev.some((e) => e.t === 'slab');
-      if (f.stun <= b.stun && Math.abs(f.x - b.x) > Math.max(Math.abs(b.vx), Math.abs(f.vx)) + 3) say(`teleport x from ${b.x}`, f);
+      const lifted = (sim.hz.kind === null && ev.some((e) => e.t === 'slab')) || ev.some((e) => e.t === 'burp');
+      if (f.stun <= b.stun && Math.abs(f.x - b.x) > Math.max(Math.abs(b.vx), Math.abs(f.vx)) + 3)
+        say(`teleport x from ${b.x}`, f);
       if (Math.abs(f.y - b.y) > (slab ? 26 : 10.5) && !lifted) say(`teleport y from ${b.y}`, f);
       for (const s of floor)
         if (f.x > s.x + 7 && f.x < s.x + s.w - 7 && !s.gone) {
@@ -64,18 +69,25 @@ function fuzz(map, seed, steps, bad) {
           if (f.y > s.y + 8.01) say('inside the stone', f);
         }
       const on =
-        [...floor, ...sim.floor.filter((s) => !s.gone), ...sim.plats].some((s) => f.y === s.y && f.x > s.x - 9 && f.x < s.x + s.w + 9) ||
-        [...pp.values()].some((p) => PROPS[p.type].stand && Math.abs(f.y - p.y + PROPS[p.type].h) < 0.01 && Math.abs(f.x - p.x) < PROPS[p.type].r + 9);
+        [...floor, ...sim.floor.filter((s) => !s.gone), ...sim.plats].some(
+          (s) => f.y === s.y && f.x > s.x - 9 && f.x < s.x + s.w + 9,
+        ) ||
+        [...pp.values()].some(
+          (p) => PROPS[p.type].stand && Math.abs(f.y - p.y + PROPS[p.type].h) < 0.01 && Math.abs(f.x - p.x) < PROPS[p.type].r + 9,
+        );
       if (f.ground && !on) say('standing on nothing', f);
       // jumps: nobody gets a second air jump without touching down or being hit
-      if (f.ground || b.ground || f.act === 'hurt' || f.stun) air[k] = 0;
-      else if (b.vy > -5 && f.vy < -5 && !lifted && !ev.some((e) => e.t === 'jump' && e.x === b.x) && ++air[k] > 1) say('extra air jump', f);
+      if (f.ground || b.ground || f.act === 'hurt' || f.stun || lifted) air[k] = 0;
+      else if (b.vy > -5 && f.vy < -5 && !lifted && !ev.some((e) => e.t === 'jump' && e.x === b.x) && ++air[k] > 1)
+        say('extra air jump', f);
     });
     for (const p of sim.props) {
       if (![p.x, p.y, p.vx, p.vy].every(Number.isFinite)) say('prop NaN', p);
       const b = pp.get(p);
       if (!b || (p.type === 'table' && p.fly)) continue;
-      for (const s of floor) if (!s.gone && p.x > s.x && p.x < s.x + s.w && b.x > s.x && b.x < s.x + s.w && b.y <= s.y && p.y > s.y) say('prop fell through floor', p);
+      for (const s of floor)
+        if (!s.gone && p.x > s.x && p.x < s.x + s.w && b.x > s.x && b.x < s.x + s.w && b.y <= s.y && p.y > s.y)
+          say('prop fell through floor', p);
     }
   }
 }

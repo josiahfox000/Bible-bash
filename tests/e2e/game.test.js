@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { createRequire } from 'node:module';
+const { MAP1 = 'manger', MAP2 = 'golgotha' } = process.env; // which maps the phones vote for
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = new URL('../../dist/', import.meta.url).pathname,
   SHOT = new URL('./shots/', import.meta.url).pathname;
@@ -87,8 +88,8 @@ test(`TV + ${N} phones, ${EMU ? 'Firebase emulator' : 'local'}`, { timeout: 1100
   for (const p of ph) await p.click('#ready');
   await tv.waitForFunction(() => __bb.mode === 'vote', null, { timeout: 9000 });
   await ph[0].waitForSelector('#s-vote:not([hidden])');
-  await ph[0].click('.map[data-id=manger]');
-  await ph[1].click('.map[data-id=manger]');
+  await ph[0].click(`.map[data-id=${MAP1}]`);
+  await ph[1].click(`.map[data-id=${MAP1}]`);
   await tv.waitForTimeout(700);
   await tv.screenshot({ path: SHOT + tag + 'vote.png' });
   await ph[0].screenshot({ path: SHOT + tag + 'phone-vote.png' });
@@ -176,8 +177,8 @@ test(`TV + ${N} phones, ${EMU ? 'Firebase emulator' : 'local'}`, { timeout: 1100
   await ph[0].waitForSelector('.card.mine[data-id=judas]');
   await ph[0].click('#ready');
   await ph[0].waitForSelector('#s-vote:not([hidden])');
-  for (const p of ph) await p.click('.map[data-id=golgotha]');
-  await tv.waitForFunction(() => __bb.mode === 'fight' && __bb.sim.map === 'golgotha', null, { timeout: 15000 });
+  for (const p of ph) await p.click(`.map[data-id=${MAP2}]`);
+  await tv.waitForFunction((m) => __bb.mode === 'fight' && __bb.sim.map === m, MAP2, { timeout: 15000 });
   for (const p of ph.slice(1)) await p.close();
   await tv.waitForFunction(() => __bb.mode === 'finish', null, { timeout: 16000 });
   assert.equal(await tv.evaluate(() => __bb.sim.winner?.id), 'judas', 'last phone still connected wins');

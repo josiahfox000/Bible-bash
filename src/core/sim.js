@@ -1,5 +1,6 @@
 // Bible Bash rules. Pure logic, 60 steps a second, no drawing. The TV runs it; tests run it headless.
 import { STAGES, W, H } from './stages.js';
+import { HAZARDS, STRIKES, moreHazards } from './hazards.js';
 export const HP = 100,
   STOCKS = 3,
   RESPAWN = 300,
@@ -30,6 +31,11 @@ export const PROPS = {
   hay: { r: 13, h: 18, hp: 3, m: 0.6, stand: 1 },
   cage: { r: 9, h: 18, hp: 1, m: 0.7 },
   table: { r: 27, h: 23, hp: 1e9, m: 0, stand: 1 },
+  coral: { r: 8, h: 17, hp: 1, m: 0.9 },
+  bricks: { r: 11, h: 17, hp: 3, m: 0.6, stand: 1 },
+  chest: { r: 11, h: 16, hp: 3, m: 0.8, stand: 1 },
+  bones: { r: 9, h: 9, hp: 1, m: 1.1 },
+  idol: { r: 7, h: 21, hp: 2, m: 0.9 },
 };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export function rng(seed) {
@@ -64,6 +70,10 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     dark: 0,
     rumble: 0,
     jesus: null,
+    sea: 0, // 0..1, how far the Red Sea has closed in
+    water: 0, // 0..1, how full the whale is
+    mixed: false, // left is right
+    lions: [],
     nid: 1,
   };
   sim.floor = S.floor.map((s) => ({ ...s, dy: 0, gone: false }));
@@ -301,6 +311,17 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
         sim.shots.splice(sim.shots.indexOf(s), 1);
         emit('block', { x: s.x, y: s.y });
       }
+    for (const L of sim.lions)
+      if (!f.hitset.has(L) && x1 > L.x - 18 && x0 < L.x + 18 && y1 > L.y - 28 && y0 < L.y) {
+        f.hitset.add(L);
+        bopLion(L, f.face);
+      }
+  }
+  // lions can't be killed, only told off
+  function bopLion(L, dir) {
+    if (L.st === 'out') return;
+    Object.assign(L, { st: 'hurt', t: 0, vx: dir * 4.5, vy: -2.6 });
+    emit('bop', { x: L.x, y: L.y - 16, dir });
   }
   function use(f) {
     const w = f.weapon;
@@ -380,7 +401,16 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     if (f.wk === 'jawbone' && t === w.wind + w.active) use(f);
     if (t === w.wind) {
       if (f.wk === 'bow') {
-        sim.shots.push({ id: sim.nid++, x: f.x + f.face * 14, px: f.x + f.face * 9, y: f.y - 27, vx: f.face * 8.2, vy: -0.35, by: f, life: 90 });
+        sim.shots.push({
+          id: sim.nid++,
+          x: f.x + f.face * 14,
+          px: f.x + f.face * 9,
+          y: f.y - 27,
+          vx: f.face * 8.2,
+          vy: -0.35,
+          by: f,
+          life: 90,
+        });
         emit('shoot', { x: f.x, y: f.y - 27 });
         use(f);
       }
@@ -735,6 +765,11 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
         if (!gone && o !== s.by && playing(o) && o.x > x0 && o.x < x1 && s.y > o.y - 43 && s.y < o.y) {
           if (hit(o, { dmg: 8, kb: 3.2, dir: d, by: s.by, kind: 'slash' })) gone = true;
         }
+      for (const L of sim.lions)
+        if (!gone && L.x > x0 - 8 && L.x < x1 + 8 && s.y > L.y - 28 && s.y < L.y) {
+          bopLion(L, d);
+          gone = true;
+        }
       for (const p of [...sim.props])
         if (!gone && Math.abs(p.x - s.x) < PROPS[p.type].r && s.y > p.y - PROPS[p.type].h && s.y < p.y) {
           hitProp(p, Math.sign(s.vx), 3, s.by);
@@ -798,7 +833,8 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   function windDown() {
     const h = sim.hz;
     if (h.kind === 'dark' && h.t >= 60) h.t = Math.max(h.t, 540);
-    else if (h.t < { quake: 160, dark: 60, tables: 90, stampede: 130 }[h.kind]) h.kind = null;
+    else if (h.t < { quake: 160, dark: 60, tables: 90, stampede: 130, ...STRIKES }[h.kind]) h.kind = null;
+    sim.mixed = false;
     sim.rumble = 0;
   }
   // Clear the stage for the winner's moment.
@@ -806,13 +842,15 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     sim.hz.kind = null;
     sim.dark = sim.rumble = 0;
     sim.jesus = null;
-    sim.beasts.length = 0;
+    sim.beasts.length = sim.lions.length = 0;
+    sim.sea = sim.water = 0;
+    sim.mixed = false;
   };
   function stepHazard() {
     const h = sim.hz;
     sim.rumble = 0;
     if (!h.kind) {
-      if (!sim.over && sim.clock >= h.next) start(map === 'temple' ? 'tables' : map === 'manger' ? 'stampede' : R() < 0.5 ? 'quake' : 'dark');
+      if (!sim.over && sim.clock >= h.next) start(HAZARDS[map][Math.floor(R() * HAZARDS[map].length)]);
       return;
     }
     const t = ++h.t;
@@ -900,14 +938,15 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
             o.cd.st = sim.clock + 7;
             hit(o, { dmg: 30, kb: 3, dir: b.d, up: 1.2, srcX: b.x - b.d * 20, kind: 'trample', heavy: false });
           }
-        for (const p of [...sim.props])
-          if (Math.abs(p.x - b.x) < 18 && Math.abs(p.y - b.y) < 6 && !p.fly) breakProp(p); // trampled flat, not thrown at whoever is jumping
+        for (const p of [...sim.props]) if (Math.abs(p.x - b.x) < 18 && Math.abs(p.y - b.y) < 6 && !p.fly) breakProp(p); // trampled flat, not thrown at whoever is jumping
         if ((b.x < -240 && b.d < 0) || (b.x > W + 240 && b.d > 0)) sim.beasts.splice(sim.beasts.indexOf(b), 1);
       }
       if (t > 140 && !sim.beasts.length) done();
-    }
+    } else more[h.kind](t);
+    if (sim.over) sim.mixed = false;
   }
 
+  const more = moreHazards(sim, { hit, emit, R, playing, done });
   const NONE = { x: 0, d: 0, j: 0, a: 0 };
   sim.step = (inputs) => {
     if (sim.freeze > 0) {
@@ -917,7 +956,10 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     sim.clock++;
     stepHazard();
     const surf = surfaces(); // after the hazard, so a slab that just came back can be stood on
-    for (const f of sim.f) stepFighter(f, inputs[f.pid] || (f.lj === null ? NONE : { x: 0, d: 0, j: f.lj, a: f.la }), surf);
+    for (const f of sim.f) {
+      const inp = inputs[f.pid] || (f.lj === null ? NONE : { x: 0, d: 0, j: f.lj, a: f.la });
+      stepFighter(f, sim.mixed ? { ...inp, x: -inp.x } : inp, surf);
+    }
     stepProps(surf);
     if (!sim.over) stepItems(surf);
     stepShots();

@@ -19,4 +19,9 @@ export const MAPS = [
   { id: 'golgotha', name: 'GOLGOTHA', color: '#c0563f' },
   { id: 'temple', name: 'THE TEMPLE', color: '#e8b64c' },
   { id: 'manger', name: 'THE MANGER', color: '#5b8be0' },
+  { id: 'redsea', name: 'THE RED SEA', color: '#2fa8d8' },
+  { id: 'babel', name: 'TOWER OF BABEL', color: '#d89a5a' },
+  { id: 'whale', name: 'THE WHALE', color: '#d8607a' },
+  { id: 'den', name: "LIONS' DEN", color: '#d8a040' },
+  { id: 'furnace', name: 'FIERY FURNACE', color: '#ff6a20' },
 ];

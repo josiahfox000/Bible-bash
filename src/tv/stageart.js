@@ -1,13 +1,14 @@
-// Animated backgrounds, floors and platforms for the three maps.
+// Animated backgrounds, floors and platforms for the first three maps (the rest are in stageart2.js).
 import { art, grad, R, line, disc, circle, hash, outlined } from './gfx.js';
 import { sprite, beast, pose, OX, OY } from './rig.js';
 import { FLEX, RUN } from './anims.js';
 import { bolt } from './sigs.js';
 import { STAGES, W, H } from '../core/stages.js';
+import { ART2, back2 } from './stageart2.js';
 import { rot } from './gfx.js';
 const P = pose;
 const memo = {};
-const once = (k, f) => (memo[k] ||= f());
+export const once = (k, f) => (memo[k] ||= f());
 const N = {
   stand: P({ lean: 0, bs: 0, be: 20, fs: 10, fe: 30, bh: -6, bk: 4, fh: 8, fk: 6 }),
   talk: P({ lean: 2, bs: 0, be: 30, fs: 60, fe: 70, bh: -6, bk: 4, fh: 8, fk: 6, mouth: 1 }),
@@ -17,6 +18,9 @@ const N = {
   kneel: P({ lean: 22, head: 20, bh: -10, bk: 100, fh: 80, fk: 90, bs: 40, be: 80, fs: 50, fe: 80, eyes: 0 }),
   kneel2: P({ lean: 26, head: 24, bh: -10, bk: 100, fh: 80, fk: 90, bs: 50, be: 60, fs: 70, fe: 30 }),
   panic: P({ lean: 0, bs: -150, be: 20, fs: 150, fe: -10, mouth: 2, eyes: 2 }),
+  sleep: P({ lean: -70, head: -10, bh: 50, bk: 40, fh: 66, fk: 60, bs: -60, be: 150, fs: 20, fe: 40, eyes: 0 }),
+  carry: P({ lean: -6, bs: 150, be: 20, fs: 160, fe: 10, bh: -14, bk: 10, fh: 16, fk: 8 }),
+  cheer: P({ lean: -4, bs: -140, be: 10, fs: 150, fe: 10, mouth: 1, bh: -6, bk: 4, fh: 8, fk: 6 }),
   gift: P({ lean: 6, bs: 50, be: 60, fs: 56, fe: 50 }),
   whip: P({ lean: 24, bs: 40, be: 80, fs: 150, fe: 20, mouth: 2, bh: -30, bk: 30, fh: 34, fk: 20 }),
   whip2: P({ lean: 34, bs: 20, be: 80, fs: 50, fe: 10, mouth: 2, bh: -30, fh: 40, fk: 30 }),
@@ -39,7 +43,7 @@ export function npc(g, id, key, x, y, face = 1, tint = 0) {
   g.restore();
   return s;
 }
-const animal = (g, k, ph, x, y, face, dim = 0) => {
+export const animal = (g, k, ph, x, y, face, dim = 0) => {
   // dimmed copies are cached: canvas filters are far too slow to run every frame
   const s = once(`an${k}${ph}|${dim}`, () => {
     const b = beast(k, ph).c;
@@ -57,7 +61,7 @@ const animal = (g, k, ph, x, y, face, dim = 0) => {
   g.drawImage(s, -OX, -OY);
   g.restore();
 };
-const rock = (g, x, y, w, h, c, seed, top) => {
+export const rock = (g, x, y, w, h, c, seed, top) => {
   // cracked stone body
   R(g, c[1], x, y, w, h);
   for (let i = 0; i < (w * h) / 34; i++) {
@@ -84,7 +88,7 @@ const rock = (g, x, y, w, h, c, seed, top) => {
       R(g, top[hash(seed + i) > 0.5 ? 1 : 0], x + hash(i + seed) * (w - 3), y + 3 + hash(i) * 2, 3, 1);
   }
 };
-const fadeDown = (g, x, y, w, h, col) => {
+export const fadeDown = (g, x, y, w, h, col) => {
   for (let j = 0; j < h; j++) {
     g.globalAlpha = (j / h) ** 1.5 * 0.92;
     g.fillStyle = col;
@@ -92,7 +96,7 @@ const fadeDown = (g, x, y, w, h, col) => {
   }
   g.globalAlpha = 1;
 };
-const edges = (g, w, h) => {
+export const edges = (g, w, h) => {
   R(g, '#12080f', 0, 0, 1, h);
   R(g, '#12080f', w - 1, 0, 1, h);
   R(g, '#12080f', 0, 0, w, 1);
@@ -346,13 +350,14 @@ const ART = {
       }),
   },
 };
-const back = (m) => once(m + 'back', ART[m].back);
-export const floorArt = (m, w, h, i) => once(`${m}f${i}`, () => ART[m].floor(w, h, i));
-export const platArt = (m, w) => once(`${m}p${w}`, () => ART[m].plat(w));
+const back = (m) => once(m + 'back', (ART[m] || ART2[m]).back);
+export const floorArt = (m, w, h, i) => once(`${m}f${i}`, () => (ART[m] || ART2[m]).floor(w, h, i));
+export const platArt = (m, w) => once(`${m}p${w}`, () => (ART[m] || ART2[m]).plat(w));
 
 // c = clock, hz = current hazard {kind,t}, panic = background should freak out
 export function drawBack(g, m, c, sim = null) {
   g.drawImage(back(m), 0, 0);
+  if (back2[m]) return back2[m](g, c, sim);
   if (m === 'temple') {
     g.save();
     g.globalAlpha = 0.26;

@@ -118,5 +118,8 @@ test('twelve people with the same long name all fit the 8-letter tag', () => {
   for (let i = 0; i < 12; i++) p.intent('p' + i, { t: 'join', name: 'CHRISTOPHER' }, 0);
   const n = [...p.players.values()].map((q) => q.name);
   assert.equal(new Set(n).size, 12);
-  assert.ok(n.every((s) => s.length <= 8), n.join());
+  assert.ok(
+    n.every((s) => s.length <= 8),
+    n.join(),
+  );
 });

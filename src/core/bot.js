@@ -8,7 +8,7 @@ export function createBot(pid, R = Math.random) {
     const L = sim.floor[0].x,
       Rr = sim.floor.at(-1).x + sim.floor.at(-1).w;
     const off = me.x < L + 18 || me.x > Rr - 18;
-    if (off || me.y > 296) {
+    if (off || me.y > sim.floor[0].y + 2) {
       s.x = me.x < 320 ? 1 : -1;
       if (me.vy > 1.5 && me.jumps < 2 && R() < 0.3) s.j++;
       return s;

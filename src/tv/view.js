@@ -2,6 +2,7 @@
 import { R, art, big, circle, disc, hash, line, text, tw, rot } from './gfx.js';
 import { drawFighter, put, headIcon } from './actor.js';
 import { drawBack, drawStage, drawJesus, dove } from './stageart.js';
+import { drawFront } from './stageart2.js';
 import { drawItem, prop, CHUNK, arrow, RARE, ark, weapon, wheel, GRIP } from './items.js';
 import { WEAPONS, PROPS, HP, DESCEND } from '../core/sim.js';
 import { byId } from '../core/roster.js';
@@ -32,10 +33,10 @@ export function placeTags(tags) {
     t.x = Math.max(t.w / 2 + 6, Math.min(W - 6 - t.w / 2, t.x));
     t.y = t.to = Math.max(TOP, t.y);
     const hit = () => done.find((q) => Math.abs(q.x - t.x) < (q.w + t.w) / 2 && Math.abs(q.y - t.y) < 12);
-    for (let q; (q = hit()) && t.y >= TOP; ) t.y = q.y - 12;
+    for (let q; (q = hit()) && t.y >= TOP;) t.y = q.y - 12;
     if (t.y < TOP) {
       t.y = t.to;
-      for (let q; (q = hit()); ) t.y = q.y + 12;
+      for (let q; (q = hit());) t.y = q.y + 12;
     }
     done.push(t);
   }
@@ -52,6 +53,7 @@ export function* prewarm(sim) {
   yield* turn(wheel(), 'wheel', 10, 10);
   const kinds = sim.map === 'manger' ? ['horse', 'sheep', 'cow', 'donkey'] : ['horse'];
   for (const k of kinds) for (let i = 0; i < 8; i++) yield beast(k, i);
+  if (sim.map === 'den') for (let i = -3; i < 8; i++) yield beast('lion', i);
   for (const t of new Set(sim.props.map((p) => p.type))) {
     const q = prop(t);
     yield* turn(q, 'pr' + t, q.width / 2, q.height / 2);
@@ -265,7 +267,77 @@ export function createView({ quiet = false } = {}) {
           snd('baa', 0.7);
           voice('stampede');
           ban('STAMPEDE!', undefined, 110);
+        } else if (e.kind === 'walls') {
+          snd('quake', 0.8);
+          voice('walls');
+          ban('THE SEA IS CLOSING', ['#fff', '#bfeaff', '#4ab0f0', '#1f5cb0'], 105);
+        } else if (e.kind === 'babble') {
+          snd('warn', 0.8);
+          ban('ONE LANGUAGE? NOPE', ['#fff', '#fff2a0', '#ffcf45', '#ff8a1e'], 95);
+        } else if (e.kind === 'gulp') {
+          snd('gulp', 1);
+          voice('gulp');
+          ban('GET OFF THE TONGUE', ['#fff', '#ffc0c0', '#f07888', '#b02a4a'], 110);
+        } else if (e.kind === 'lions') {
+          snd('roar', 1);
+          voice('lions');
+          ban('LIONS!', undefined, 105);
+        } else if (e.kind === 'flames') {
+          snd('fire', 1);
+          voice('flames');
+          ban('SEVEN TIMES HOTTER', undefined, 105);
         } else ban('...', ['#fff', '#ddd'], 60);
+        break;
+      case 'walls':
+      case 'gulp':
+        snd('water', 1);
+        shake = 7;
+        break;
+      case 'babble':
+        voice('babble');
+        snd('thunder', 0.7);
+        ban('LEFT IS RIGHT!', ['#fff', '#e8d0ff', '#c08bff', '#7747cc'], 80);
+        shake = 7;
+        break;
+      case 'unbabble':
+        snd('ready', 0.7);
+        ban('BACK TO NORMAL', ['#fff', '#d8ffd0', '#5dff5a'], 60);
+        break;
+      case 'burp':
+        snd('burp', 1);
+        ban('BUUURP', ['#fff', '#d8ffd0', '#74cf55', '#24641f'], 70);
+        shake = 12;
+        for (let i = 0; i < 60; i++)
+          part(
+            Math.random() * W,
+            300,
+            (Math.random() - 0.5) * 3,
+            -4 - Math.random() * 7,
+            50,
+            ['#8af0c0', '#fff', '#4ab890'][i % 3],
+            3,
+          );
+        break;
+      case 'lions':
+        snd('roar', 0.8);
+        shake = 5;
+        break;
+      case 'pounce':
+        snd('roar', 0.35);
+        snd('swingbig', 0.6);
+        break;
+      case 'bop':
+        snd('punch1', 0.8);
+        fx.push({ k: 'star', x: e.x, y: e.y, t: 0, r: 12 });
+        burst(e.x, e.y, 10, ['#efc060', '#fff', '#b54c2e'], 3);
+        break;
+      case 'glow':
+        snd('warn', 0.35);
+        break;
+      case 'flames':
+        snd('fire', 1);
+        shake = 5;
+        for (const x of e.xs) burst(x, 286, 16, FIRE, 5, { a: -1.57, w: 1 });
         break;
       case 'darkfall':
         snd('dark', 1);
@@ -491,6 +563,29 @@ export function createView({ quiet = false } = {}) {
     }
     for (const b of sim.beasts)
       put(g, beast(b.k, ((c + (b.ph | 0)) >> 1) & 7).c, b.x, b.y - Math.abs(Math.sin((c + b.ph) * 0.3)) * 3, b.d);
+    for (const L of sim.lions) {
+      const ph =
+          L.st === 'crouch'
+            ? -3
+            : L.st === 'leap'
+              ? 2
+              : L.st === 'rest' || L.st === 'hurt'
+                ? -1 - ((c >> 4) & 1)
+                : Math.abs(L.vx) > 0.4
+                  ? ((c + (L.ph | 0)) >> (L.st === 'out' ? 1 : 2)) & 7
+                  : -1,
+        x = L.x + (L.st === 'crouch' ? Math.sin(c * 1.4) : 0);
+      if (L.st === 'in') {
+        g.save();
+        g.globalAlpha = Math.max(0, Math.min(1, L.t / 20));
+      }
+      put(g, beast('lion', ph).c, x, L.y + (ph === -3 ? 2 : 0), L.d);
+      if (L.st === 'in') g.restore();
+      if (L.st === 'crouch' && (c >> 2) & 1) big(g, '!', x, L.y - 50, 2);
+      if (L.st === 'hurt')
+        for (let i = 0; i < 3; i++)
+          R(g, '#ffe14a', x + Math.cos(c * 0.2 + i * 2.1) * 12 - 1, L.y - 36 + Math.sin(c * 0.2 + i * 2.1) * 3, 3, 3);
+    }
     for (const s of sim.shots) rot(g, arrow(), 'arrow', 10, 3, s.x, s.y, Math.atan2(s.vy, Math.abs(s.vx)), s.vx < 0);
     for (const w of sim.waves) {
       const u = Math.min(1, w.t / 6) * Math.min(1, (32 - w.t) / 10),
@@ -514,6 +609,7 @@ export function createView({ quiet = false } = {}) {
       circle(g, '#ffcf45', r.x, r.y, r.r * 0.45, 1);
       g.restore();
     }
+    drawFront(g, sim, c);
     for (const p of ps) {
       g.globalAlpha = Math.min(1, (p.life / p.max) * 2);
       R(g, p.col, p.x, p.y, p.s, p.s);
@@ -570,7 +666,10 @@ export function createView({ quiet = false } = {}) {
     }
     if (!o.zoom && !sim.over)
       for (const it of sim.items)
-        if (it.age > 12 && sim.f.some((f) => f.st === 'play' && Math.abs(it.x - f.x) < 18 && it.y > f.y - 34 && it.y < f.y + 12)) {
+        if (
+          it.age > 12 &&
+          sim.f.some((f) => f.st === 'play' && Math.abs(it.x - f.x) < 18 && it.y > f.y - 34 && it.y < f.y + 12)
+        ) {
           const s = LABEL[it.type] + (it.type === 'ark' ? '' : ': PRESS FIGHT');
           text(g, s, Math.max(tw(s) / 2 + 3, Math.min(W - 3 - tw(s) / 2, it.x)), it.y + 5, RARE[WEAPONS[it.type].rarity], 0.5);
         }
@@ -595,7 +694,7 @@ export function createView({ quiet = false } = {}) {
         const col = byId[f.id].color;
         // moved aside: a thin line down to its owner
         if (to - y > 6) R(g, col, f.x, y + 12, 1, to - y);
-        text(g, f.name, x, y, col, 0.5);
+        text(g, sim.mixed ? [...f.name].reverse().join('') : f.name, x, y, col, 0.5);
         if (f.st === 'play') {
           R(g, '#12080f', x - 11, y + 8, 22, 4);
           R(g, f.hp > 50 ? '#5dff5a' : f.hp > 25 ? '#ffd23f' : '#ff3a2a', x - 10, y + 9, (20 * f.hp) / HP, 2);
@@ -609,6 +708,8 @@ export function createView({ quiet = false } = {}) {
       if (p.life > 10 || p.life & 2) text(g, p.s, x, Math.max(TOP - 2, p.y - u * 16), p.col, 0.5);
     }
     g.restore();
+    if (sim.mixed && !o.zoom && (!banner || banner.life < 8))
+      big(g, `LEFT IS RIGHT ${Math.ceil((460 - sim.hz.t) / 60)}`, 320, 36, 1, ['#fff', '#e8d0ff', '#c08bff']);
     if (banner && !o.zoom) {
       const a = banner.max - banner.life,
         y = 92,

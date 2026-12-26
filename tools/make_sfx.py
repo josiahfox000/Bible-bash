@@ -42,6 +42,13 @@ S = {
  'gong': reverb(clang([82, 131, 207, 311, 466, 702], 2.6, 1.6) + np.pad(hit(40, .5, 800), (0, int(2.6 * SR) - int(.5 * SR))), 2, .5),
  'rooster': mix((0, baa(620, .16)), (.2, baa(780, .14)), (.38, baa(980, .32)), (.72, baa(760, .5))), 'baa': baa(360, .6),
 }
+def growl(f0, f1, d, am=28, lo=180, hi=1500):
+    t = t_(d); f = np.linspace(f0, f1, len(t)) * (1 + .04 * np.sin(2 * np.pi * am * t)); ph = 2 * np.pi * np.cumsum(f) / SR
+    x = sum(np.sin(h * ph + h) / h ** .6 for h in range(1, 24)) * (1 + .7 * np.sin(2 * np.pi * am * t)) + 1.2 * noise(d)
+    return np.tanh(1.5 * norm(filt(x, 'bandpass', [lo, hi])))
+S['roar'] = reverb(growl(150, 75, 1.3) * np.minimum(1, t_(1.3) / .12) * np.minimum(1, (1.3 - t_(1.3)) / .6), 1.2, .35)
+S['gulp'] = reverb(mix((0, rumble(1.2) * env(1.2, .6, .2)), *[(.25 + i * .28, .9 * sweep(.24, 130 + 30 * i, 420 + 60 * i, -.12 if False else .1) * env(.24, .1, .02)) for i in range(3)]), 1, .4)
+S['burp'] = reverb(growl(95, 60, 1.5, 19, 120, 1100) * np.minimum(1, t_(1.5) / .04) * np.minimum(1, (1.5 - t_(1.5)) / .3), 1.6, .4)
 # TV speakers play almost nothing below 150 Hz, so the deep hits also need cracks and rubble higher up.
 def rubble(d, tau, lo=250, hi=1600): return filt(noise(d), 'bandpass', [lo, hi]) * env(d, tau, .004)
 S['heavy'] = mix((0, norm(S['heavy'])), (0, 1.1 * norm(rubble(.3, .06))))

@@ -142,7 +142,8 @@ export function fightFrames() {
     const [k, p] = frameFor({ clock: 0, wind: 16, ...f });
     if (!m.has(k)) m.set(k, p);
   };
-  for (const clock of Array(36).keys()) for (const act of ['idle', 'run', 'descend']) for (const tired of [0, 1]) add({ act, clock, tired });
+  for (const clock of Array(36).keys())
+    for (const act of ['idle', 'run', 'descend']) for (const tired of [0, 1]) add({ act, clock, tired });
   for (const act of ['punchF', 'punchB', 'swing', 'thrust', 'bow', 'slam', 'blow', 'ride', 'hurt', 'jump', 'fall', 'die'])
     for (const air of [false, true]) for (let t = 0; t < 52; t++) add({ act, t, air });
   for (let i = 0; i < 22; i++) add({ act: 'jump', t: 0, flip: 1 - i / 22 });

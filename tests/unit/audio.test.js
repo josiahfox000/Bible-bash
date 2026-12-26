@@ -68,7 +68,10 @@ test('the countdown is spoken on the beat and FIGHT is never dropped', () => {
 test('ordinary lines wait their turn and stale ones are skipped, but Tetelestai cuts in', () => {
   at(200);
   for (const n of ['peter', 'andrew', 'james', 'john', 'philip']) au.say(n);
-  assert.deepEqual(played.map((p) => p.n), ['v_peter', 'v_andrew']);
+  assert.deepEqual(
+    played.map((p) => p.n),
+    ['v_peter', 'v_andrew'],
+  );
   assert.ok(played[1].at >= 200.78);
   au.say('tetelestai');
   assert.equal(played.at(-1).n, 'v_tetelestai');
@@ -92,7 +95,10 @@ test('music comes back after being switched off across a screen change', () => {
   au.playMusic('lobby');
   au.toggleMusic();
   au.playMusic('battle');
-  assert.deepEqual(played.map((p) => p.n), ['m_lobby']);
+  assert.deepEqual(
+    played.map((p) => p.n),
+    ['m_lobby'],
+  );
   au.toggleMusic();
   assert.equal(played.at(-1).n, 'm_battle');
 });

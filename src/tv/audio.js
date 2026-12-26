@@ -1,10 +1,10 @@
 // Plays the pre-rendered metal, sound effects and announcer (web/audio/*.mp3).
 const SFX =
-  'punch1 punch2 heavy swing swingbig slash block shieldbreak bow jump djump land poof pickup legend break wood trumpet water fire neigh ark angels die fall splat quake slab dark thunder stampede warn tables coin select ready tick gong rooster baa'.split(
+  'punch1 punch2 heavy swing swingbig slash block shieldbreak bow jump djump land poof pickup legend break wood trumpet water fire neigh ark angels die fall splat quake slab dark thunder stampede warn tables coin select ready tick gong rooster baa roar gulp burp'.split(
     ' ',
   );
 const VOX =
-  'title choose vote three two one fight tetelestai golgotha temple manger stampede earthquake darkness tables ark smote final peter andrew james john philip bart matthew thomas less thad simon judas'.split(
+  'title choose vote three two one fight tetelestai golgotha temple manger redsea babel whale den furnace walls babble gulp lions flames stampede earthquake darkness tables ark smote final peter andrew james john philip bart matthew thomas less thad simon judas'.split(
     ' ',
   );
 let ac, master, music, duck, voxBus, sfxBus;
@@ -19,7 +19,7 @@ let busy = 0, // quick sounds playing right now
   lines = [],
   choir = null;
 const TAIL = 1.3; // every announcer file ends in this much reverb; the next line may start over it
-const CUT = /^(three|two|one|fight|tetelestai|golgotha|temple|manger)$/; // must land on time, so these cut off whoever is talking
+const CUT = /^(three|two|one|fight|tetelestai|golgotha|temple|manger|redsea|babel|whale|den|furnace)$/; // must land on time, so these cut off whoever is talking
 export function unlock() {
   if (!ac) {
     ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -184,18 +184,62 @@ export function toggleMusic() {
 }
 // Sounds for the winner's signature: tick -> [sound, volume]. A list entry with a step repeats: [from, to, step, sound, volume].
 const CUES = {
-  peter: [[106, 'water', 0.7], [166, 'rooster', 0.6]],
-  andrew: [[30, 'djump', 0.6], [112, 'punch1', 1], [113, 'water', 0.4]],
-  james: [[57, 'thunder', 1], [118, 'heavy', 0.7]],
-  john: [[0, 96, 12, 'land', 0.5], [101, 'legend', 0.8]],
-  philip: [[46, 'poof', 0.6], [66, 150, 8, 'land', 0.4]],
-  bart: [[28, 'wood', 0.6], [116, 'wood', 1], [138, 'swingbig', 0.8], [176, 'land', 1]],
+  peter: [
+    [106, 'water', 0.7],
+    [166, 'rooster', 0.6],
+  ],
+  andrew: [
+    [30, 'djump', 0.6],
+    [112, 'punch1', 1],
+    [113, 'water', 0.4],
+  ],
+  james: [
+    [57, 'thunder', 1],
+    [118, 'heavy', 0.7],
+  ],
+  john: [
+    [0, 96, 12, 'land', 0.5],
+    [101, 'legend', 0.8],
+  ],
+  philip: [
+    [46, 'poof', 0.6],
+    [66, 150, 8, 'land', 0.4],
+  ],
+  bart: [
+    [28, 'wood', 0.6],
+    [116, 'wood', 1],
+    [138, 'swingbig', 0.8],
+    [176, 'land', 1],
+  ],
   matthew: [[4, 160, 12, 'coin', 0.45]],
-  thomas: [[28, 'select', 0.4], [134, 'pickup', 0.8], [160, 'legend', 0.8]],
-  less: [[50, 'ready', 0.6], [76, 'ready', 0.8], [100, 'heavy', 1], [170, 'fall', 0.35], [178, 'poof', 0.7]],
-  thad: [[0, 76, 19, 'swingbig', 0.7], [80, 'pickup', 0.8], [96, 224, 32, 'land', 0.6]],
-  simon: [[20, 'fire', 1], [54, 'heavy', 1], [70, 'fire', 0.8]],
-  judas: [[6, 54, 16, 'coin', 0.35], [62, 'swing', 0.5], [100, 152, 13, 'coin', 0.35], [160, 'tables', 0.7]],
+  thomas: [
+    [28, 'select', 0.4],
+    [134, 'pickup', 0.8],
+    [160, 'legend', 0.8],
+  ],
+  less: [
+    [50, 'ready', 0.6],
+    [76, 'ready', 0.8],
+    [100, 'heavy', 1],
+    [170, 'fall', 0.35],
+    [178, 'poof', 0.7],
+  ],
+  thad: [
+    [0, 76, 19, 'swingbig', 0.7],
+    [80, 'pickup', 0.8],
+    [96, 224, 32, 'land', 0.6],
+  ],
+  simon: [
+    [20, 'fire', 1],
+    [54, 'heavy', 1],
+    [70, 'fire', 0.8],
+  ],
+  judas: [
+    [6, 54, 16, 'coin', 0.35],
+    [62, 'swing', 0.5],
+    [100, 152, 13, 'coin', 0.35],
+    [160, 'tables', 0.7],
+  ],
 };
 export const cuesAt = (id, t) =>
   (CUES[id] || []).flatMap((c) =>

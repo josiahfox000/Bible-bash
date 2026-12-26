@@ -56,7 +56,7 @@ function demo() {
     .sort(() => Math.random() - 0.5)
     .slice(0, 6);
   S.sim = createSim({
-    map: MAPS[(Math.random() * 3) | 0].id,
+    map: MAPS[(Math.random() * MAPS.length) | 0].id,
     players: R0.map((id) => ({ pid: id, id, name: byId[id].name.slice(0, 8) })),
   });
   S.view = createView({ quiet: true });
@@ -460,15 +460,15 @@ function drawLobby() {
 }
 function drawVote() {
   arcadeBack();
-  big(g, 'VOTE FOR A BATTLEGROUND', 320, 14, 2);
+  big(g, 'VOTE FOR A BATTLEGROUND', 320, 12, 2);
   const P = S.party,
     all = [...P.players.values()];
   const best = Math.max(1, ...MAPS.map((m) => all.filter((q) => q.vote === m.id).length));
   MAPS.forEach((m, i) => {
-    const x = 14 + i * 208,
-      y = 62,
-      w = 196,
-      h = 104,
+    const w = 148,
+      h = 76,
+      x = 12 + (i % 4) * 156,
+      y = 40 + Math.floor(i / 4) * 146,
       v = all.filter((q) => q.vote === m.id);
     const lead = v.length === best;
     plate(x, y, w, h, '#000', lead && (S.clock >> 3) & 1 ? '#fff' : lead ? '#ffe14a' : '#6a3a5a');
@@ -479,13 +479,16 @@ function drawVote() {
       R(g, '#12080f', x, y, w, h);
       g.restore();
     }
-    big(g, m.name, x + w / 2, y + h + 8, 1);
-    plate(x, y + 126, w, 100, '#1a0c24', '#6a3a5a');
+    big(g, m.name, x + w / 2, y + h + 5, 1);
+    plate(x, y + 94, w, 40, '#1a0c24', '#6a3a5a');
+    // up to three voters get their names; a crowd is just faces
+    const few = v.length < 4,
+      col = few ? 48 : 24;
     v.forEach((q, k) => {
-      const cx = x + 5 + (k % 4) * 48,
-        cy = y + 131 + Math.floor(k / 4) * 31;
-      g.drawImage(headIcon(q.pick), cx + 14, cy);
-      text(g, fitName(q.name, 44), cx + 23, cy + 19, byId[q.pick].color, 0.5);
+      const cx = x + 2 + (k % (few ? 3 : 6)) * col + col / 2,
+        cy = y + 96 + (few ? 4 : Math.floor(k / 6) * 19);
+      g.drawImage(headIcon(q.pick), Math.round(cx - 8), cy);
+      if (few) text(g, fitName(q.name, 46), cx, cy + 20, byId[q.pick].color, 0.5);
     });
   });
   const wait = all.filter((q) => q.on && q.ready && !q.vote).map((q) => q.name),
@@ -600,7 +603,7 @@ function draw() {
     S.view.draw(g, S.sim);
     S.view.hud(g, S.sim, S.code);
     if (S.mode === 'intro') {
-      for (const end = performance.now() + 7; performance.now() < end && !S.warm.next().done; );
+      for (const end = performance.now() + 7; performance.now() < end && !S.warm.next().done;);
       const m = MAPS.find((q) => q.id === S.party.map);
       if (S.t < 24) {
         g.save();

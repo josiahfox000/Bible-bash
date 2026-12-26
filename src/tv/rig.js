@@ -123,6 +123,37 @@ export const LOOK = {
     robe: 1,
     scale: 0.8,
   },
+  moses: {
+    skin: 'olive',
+    cloth: 'red',
+    trim: 'white',
+    hair: 'long',
+    beard: 'long',
+    hc: 'greyhair',
+    robe: 1,
+    sash2: 'white',
+    scale: 0.9,
+  },
+  egypt: {
+    skin: 'brown',
+    cloth: 'white',
+    trim: 'gold',
+    hair: 'hood',
+    hood: 'blue',
+    beard: 'none',
+    hc: 'black',
+    robe: 1,
+    scale: 0.7,
+  },
+  mason1: { skin: 'brown', cloth: 'leather', trim: 'white', hair: 'turban', beard: 'full', hc: 'black', scale: 0.74 },
+  mason2: { skin: 'tan', cloth: 'rust', trim: 'leather', hair: 'short', beard: 'stubble', hc: 'brownhair', scale: 0.74 },
+  mason3: { skin: 'dark', cloth: 'grey', trim: 'gold', hair: 'curly', beard: 'none', hc: 'black', scale: 0.74 },
+  jonah: { skin: 'fair', cloth: 'teal', trim: 'leather', hair: 'short', beard: 'full', hc: 'greyhair', robe: 1, scale: 0.8 },
+  daniel: { skin: 'olive', cloth: 'purple', trim: 'gold', hair: 'long', beard: 'full', hc: 'black', robe: 1, scale: 0.8 },
+  neb: { skin: 'tan', cloth: 'purple', trim: 'gold', hair: 'crown', beard: 'long', hc: 'black', robe: 1, scale: 0.86 },
+  shad: { skin: 'olive', cloth: 'blue', trim: 'gold', hair: 'turban', beard: 'goatee', hc: 'black', robe: 1, scale: 0.78 },
+  mesh: { skin: 'tan', cloth: 'green', trim: 'gold', hair: 'turban', beard: 'full', hc: 'black', robe: 1, scale: 0.78 },
+  abed: { skin: 'brown', cloth: 'orange', trim: 'white', hair: 'turban', beard: 'none', hc: 'black', robe: 1, scale: 0.78 },
   king1: { skin: 'fair', cloth: 'purple', trim: 'gold', hair: 'crown', beard: 'long', hc: 'greyhair', robe: 1, scale: 0.86 },
   king2: { skin: 'dark', cloth: 'red', trim: 'gold', hair: 'crown', beard: 'full', hc: 'black', robe: 1, scale: 0.86 },
   king3: { skin: 'olive', cloth: 'teal', trim: 'gold', hair: 'crown', beard: 'goatee', hc: 'brownhair', robe: 1, scale: 0.86 },
@@ -585,12 +616,16 @@ export function sprite(id, key, p) {
   return f;
 }
 
-// ---- animals: same rasterizer. kind: sheep|cow|donkey|horse|camel, ph 0..7 = gallop phase, -1/-2 = standing
+// ---- animals: same rasterizer. kind: sheep|cow|donkey|horse|camel, ph 0..7 = gallop phase, -1/-2 = standing, -3 = crouching (lion)
 const FUR = {
   sheep: [C.white, C.black],
   cow: [C.white, C.white],
   donkey: [C.grey, C.grey],
   camel: [C.gold, C.gold],
+  lion: [
+    ramp('#4a2606', '#94601c', '#cf9434', '#efc060', '#ffe6a0'),
+    ramp('#4a2606', '#94601c', '#cf9434', '#efc060', '#ffe6a0'),
+  ],
   horse: [
     ramp('#a02000', '#ff5a10', '#ff9a20', '#ffd84a', '#fffbd0'),
     ramp('#a02000', '#ff5a10', '#ff9a20', '#ffd84a', '#fffbd0'),
@@ -604,9 +639,9 @@ export function beast(kind, ph) {
     [F, Fc] = FUR[kind];
   const run = ph >= 0;
   const a = (ph / 8) * Math.PI * 2;
-  const big = kind === 'sheep' ? 0.8 : kind === 'camel' ? 1.15 : 1;
+  const big = kind === 'sheep' ? 0.8 : kind === 'camel' ? 1.15 : kind === 'lion' ? 1.18 : 1;
   const bob = run ? Math.sin(a) * 1.6 : ph === -2 ? 0.6 : 0;
-  const by = -17 * big + bob;
+  const by = (ph === -3 ? -11 : -17) * big + bob;
   const L = (x, o, back) => {
     const sw = run ? Math.sin(a + o) : 0,
       up = run ? Math.max(0, Math.cos(a + o)) : 0;
@@ -662,6 +697,30 @@ export function beast(kind, ph) {
     b.cap([hx + 1, hy - 3], [hx + 4, hy - 7], 1.2, 0.8, C.mustard);
     b.cap([hx + 6, hy + 3], [hx + 7, hy + 3], 2.6, 2.4, C.pink, { rim: false });
     b.line([4, by - 5], [7, by + 4], F[1]);
+  }
+  if (kind === 'lion') {
+    for (let i = 0; i < 9; i++) {
+      const t = (i / 9) * Math.PI * 2;
+      b.cap(
+        [hx - 3 + Math.cos(t) * 5, hy + 1 + Math.sin(t) * 6],
+        [hx - 3 + Math.cos(t) * 7, hy + 1 + Math.sin(t) * 8.5],
+        3,
+        1.8,
+        C.rust,
+      );
+    }
+    b.cap([hx - 2, hy], [hx + 4, hy + 2], 4.6, 3.2, F);
+    b.cap([hx + 5, hy + 3], [hx + 6, hy + 3], 2.4, 2.2, C.white, { rim: false });
+    b.px([hx + 8, hy + 1], [30, 10, 10]);
+    b.px([hx + 3, hy], [20, 8, 10]);
+    b.px([hx + 4, hy], [20, 8, 10]);
+    b.px([hx + 3, hy - 1], [255, 240, 120]);
+    if (run || ph === -3) {
+      b.line([hx + 4, hy + 6], [hx + 8, hy + 6], [150, 20, 30]);
+      b.px([hx + 5, hy + 5], [255, 255, 255]);
+      b.px([hx + 8, hy + 5], [255, 255, 255]);
+    }
+    b.cap([-21, by - 5], [-23, by - 6], 2.6, 2, C.rust);
   }
   if (kind === 'donkey') {
     b.cap([hx - 3, hy - 2], [hx - 5, hy - 10], 1.8, 1.2, F);

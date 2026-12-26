@@ -17,7 +17,23 @@ test('no fight pose is cut off by the sprite box', () => {
 });
 test('every frame a fighter can show is drawn ahead of time', () => {
   const have = new Set(fightFrames().map(([k]) => k));
-  const acts = ['punchF', 'punchB', 'swing', 'thrust', 'bow', 'slam', 'blow', 'ride', 'hurt', 'die', 'descend', 'jump', 'fall', 'run', 'idle'];
+  const acts = [
+    'punchF',
+    'punchB',
+    'swing',
+    'thrust',
+    'bow',
+    'slam',
+    'blow',
+    'ride',
+    'hurt',
+    'die',
+    'descend',
+    'jump',
+    'fall',
+    'run',
+    'idle',
+  ];
   for (const act of acts)
     for (const air of [true, false])
       for (const tired of [true, false])
