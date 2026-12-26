@@ -39,6 +39,8 @@ const S = {
   msg: '',
 };
 window.__bb = S;
+const AFK = 45 * 60; // a fighter whose phone does nothing this long is taken out, so two sleepers can't hold the match
+const limit = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
 const params = new URLSearchParams(location.search);
 function fit() {
   const s = Math.min(innerWidth / W, innerHeight / H),
@@ -63,11 +65,12 @@ function demo() {
 // ---------- room
 const newCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[(Math.random() * 24) | 0]).join('');
 async function openRoom(fresh) {
-  let code = !fresh && sessionStorage.getItem('bb-room');
+  const old = !fresh && sessionStorage.getItem('bb-room');
+  let code = old;
   for (let i = 0; i < 6; i++) {
     code ||= newCode();
     try {
-      S.net = await openHost(code);
+      S.net = await limit(openHost(code), 15000);
       break;
     } catch (e) {
       if (e.message !== 'room_taken') throw e;
@@ -77,6 +80,12 @@ async function openRoom(fresh) {
   if (!S.net) throw new Error('no free room');
   S.code = code;
   sessionStorage.setItem('bb-room', code);
+  if (code === old)
+    try {
+      S.party.restore(JSON.parse(sessionStorage.getItem('bb-who')) || [], Date.now());
+    } catch {
+      /* start with an empty room */
+    }
   const u = new URL('play.html', location.href);
   u.search = '';
   u.searchParams.set('r', code);
@@ -168,16 +177,18 @@ function startFight() {
   S.warm = prewarm(S.sim);
   S.mode = 'intro';
   S.t = 0;
+  S.awake = {};
   S.cd = -1;
   S.bots = null;
   au.fadeMusic(0.6);
   au.say(P.map, 3);
 }
 const skip = () => {
-  if (S.mode === 'lobby' || S.mode === 'vote') S.party.force(Date.now());
+  if ((S.mode === 'lobby' || S.mode === 'vote') && !S.party.force(Date.now()))
+    S.note = { m: 'NEED AT LEAST 2 READY PLAYERS TO START', until: S.clock + 150 };
 };
 const endMatch = () => {
-  if (S.mode === 'fight' || S.mode === 'intro') {
+  if (S.mode === 'fight' || S.mode === 'intro' || S.mode === 'finish') {
     S.party.goVote();
   }
 };
@@ -185,16 +196,54 @@ const endMatch = () => {
 S.clock = 0;
 let acc = 0,
   prev = performance.now(),
-  slow = 1;
+  slow = 1,
+  who = '';
+function room() {
+  const P = S.party;
+  P.tick(Date.now());
+  for (const e of P.drain()) handle(e);
+}
+function publish() {
+  const s = S.party.snapshot();
+  S.net.publish(s);
+  const w = JSON.stringify(s.players.map(({ pid, name, pick }) => ({ pid, name, pick })));
+  if (w !== who) sessionStorage.setItem('bb-who', (who = w));
+}
+// Nobody touching a phone? Warn, then take that fighter out.
+function sleepers() {
+  S.dozing = null;
+  for (const f of S.sim.f) {
+    if (f.st === 'out' || f.st === 'dying' || S.sim.over) continue;
+    const i = S.inputs[f.pid],
+      k = i ? `${i.j}|${i.a}` : '',
+      w = (S.awake[f.pid] ||= { k, at: S.t });
+    if (w.k !== k || i?.x || i?.d) {
+      w.k = k;
+      w.at = S.t;
+    }
+    const left = AFK - (S.t - w.at);
+    if (left <= 0) {
+      S.party.bench(f.pid);
+      S.sim.remove(f.pid);
+    } else if (left < 600 && (!S.dozing || left < S.dozing.left)) S.dozing = { name: f.name, left };
+  }
+}
+let shown = '';
+function buttons() {
+  if (S.mode === shown) return;
+  shown = S.mode;
+  $('b-skip').hidden = shown !== 'lobby' && shown !== 'vote';
+  $('b-end').hidden = !['intro', 'fight', 'finish'].includes(shown);
+}
 function tick() {
   S.clock++;
   S.t++;
   const P = S.party;
   if (S.mode !== 'title') {
-    P.tick(Date.now());
-    for (const e of P.drain()) handle(e);
-    if (S.clock % 6 === 0) S.net.publish(P.snapshot());
+    room();
+    if (S.clock % 6 === 0) publish();
   }
+  buttons();
   if (S.mode === 'title') {
     if (!S.sim || S.sim.over || S.t > 3600) {
       demo();
@@ -225,6 +274,7 @@ function tick() {
       }
     }
   } else if (S.mode === 'fight') {
+    sleepers();
     S.sim.step(S.inputs);
     for (const e of S.sim.drain()) S.view.on(e, S.sim);
     S.view.step(S.sim);
@@ -235,6 +285,7 @@ function tick() {
       au.slowMusic(0.45);
       au.sfx('gong', 1);
       setTimeout(() => {
+        if (S.mode !== 'finish') return;
         au.say('tetelestai');
         au.fadeMusic(1.6);
       }, 420);
@@ -296,6 +347,26 @@ function arcadeBack() {
     R(g, u < 200 ? '#ff8a1e' : '#d3321d', hash(i + 3) * W + Math.sin(u * 0.04) * 8, H - u, 2, 2);
   }
 }
+// text that is never wider than its box
+const fitName = (s, w) => {
+  while (tw(s) > w) s = s.slice(0, -1);
+  return s;
+};
+// 'WAITING ON: A, B, C +4 MORE'
+const roll = (label, names, w) => {
+  let k = names.length,
+    s;
+  do s = label + names.slice(0, k).join(', ') + (k < names.length ? ` +${names.length - k} MORE` : '');
+  while (tw(s) > w && --k > 0);
+  return s;
+};
+const status = (m, secs) => {
+  R(g, '#12080f', 0, 332, W, 28);
+  R(g, '#ffcf45', 0, 331, W, 1);
+  if (S.note?.until > S.clock) return text(g, S.note.m, 320, 342, '#ff8a5a', 0.5);
+  text(g, m, 320, 342, '#ffe14a', 0.5);
+  if (secs >= 0) big(g, String(secs), W - 10, 339, 1, undefined, 1);
+};
 const plate = (x, y, w, h, c = '#12080f', b = '#ffcf45') => {
   R(g, '#12080f', x - 2, y - 2, w + 4, h + 4);
   R(g, b, x - 1, y - 1, w + 2, h + 2);
@@ -359,6 +430,10 @@ function drawLobby() {
     const L = P.live(),
       rd = P.seated().length;
     text(g, `${L.length} HERE - ${rd} READY`, X + 76, 306, '#5dff5a', 0.5);
+    if (P.autoAt) {
+      text(g, "DON'T WANT TO WAIT?", X + 76, 278, '#b89ac8', 0.5);
+      text(g, 'PRESS SPACE ON THE LAPTOP', X + 76, 289, '#ffe14a', 0.5);
+    }
   }
   const L = P.live(),
     noPick = L.filter((q) => !q.pick);
@@ -367,17 +442,22 @@ function drawLobby() {
     const s = Math.ceil((P.startAt - Date.now()) / 1000);
     m = `STARTING IN ${Math.max(1, s)}`;
   } else if (L.length < 2) m = 'NEED AT LEAST 2 PLAYERS';
-  else if (noPick.length) m = 'CHOOSING: ' + noPick.map((q) => q.name).join(', ');
+  else if (P.autoAt && P.autoAt - Date.now() < 15000)
+    m = `STARTING WITHOUT THE REST IN ${Math.max(1, Math.ceil((P.autoAt - Date.now()) / 1000))} - TAP YOUR PHONE TO WAIT`;
+  else if (noPick.length)
+    m = roll(
+      'CHOOSING: ',
+      noPick.map((q) => q.name),
+      600,
+    );
   else
-    m =
-      'WAITING ON: ' +
-      L.filter((q) => !q.ready)
-        .map((q) => q.name)
-        .join(', ');
-  if (tw(m) > 460) m = m.slice(0, 74) + '...';
-  R(g, '#12080f', 0, 332, W, 28);
-  R(g, '#ffcf45', 0, 331, W, 1);
-  if (P.startAt || (S.clock >> 5) & 1 || L.length > 1) P.startAt ? big(g, m, 320, 339, 1) : text(g, m, 320, 342, '#ffe14a', 0.5);
+    m = roll(
+      'WAITING ON: ',
+      L.filter((q) => !q.ready).map((q) => q.name),
+      600,
+    );
+  status(P.startAt || (!((S.clock >> 5) & 1) && L.length < 2) ? '' : m);
+  if (P.startAt) big(g, m, 320, 339, 1);
 }
 function drawVote() {
   arcadeBack();
@@ -406,17 +486,14 @@ function drawVote() {
       const cx = x + 5 + (k % 4) * 48,
         cy = y + 131 + Math.floor(k / 4) * 31;
       g.drawImage(headIcon(q.pick), cx + 14, cy);
-      text(g, q.name, cx + 23, cy + 19, byId[q.pick].color, 0.5);
+      text(g, fitName(q.name, 44), cx + 23, cy + 19, byId[q.pick].color, 0.5);
     });
   });
   const wait = all.filter((q) => q.on && q.ready && !q.vote).map((q) => q.name),
     sw = all.filter((q) => q.on && !q.ready).map((q) => q.name);
-  let m = wait.length ? 'WAITING ON: ' + wait.join(', ') : 'LOCKED IN!';
-  if (sw.length) m = 'CHOOSING A DISCIPLE: ' + sw.join(', ');
-  if (P.voteEnds && !P.closeAt) m += `   ${Math.max(0, Math.ceil((P.voteEnds - Date.now()) / 1000))}`;
-  R(g, '#12080f', 0, 332, W, 28);
-  R(g, '#ffcf45', 0, 331, W, 1);
-  text(g, m.slice(0, 96), 320, 342, '#ffe14a', 0.5);
+  let m = wait.length ? roll('WAITING ON: ', wait, 540) : 'LOCKED IN!';
+  if (sw.length && !P.closeAt) m = roll('CHOOSING A DISCIPLE: ', sw, 540);
+  status(m, P.voteEnds && !P.closeAt ? Math.max(0, Math.ceil((P.voteEnds - Date.now()) / 1000)) : -1);
   if (S.t < 30) {
     g.save();
     g.globalAlpha = 1 - S.t / 30;
@@ -541,20 +618,33 @@ function draw() {
       }
     } else if (S.mode === 'fight' && S.t < 50)
       big(g, 'FIGHT!', 320, 116, S.t < 5 ? 9 : 7, ['#fff', '#ffe14a', '#ff8a1e', '#d3321d']);
+    else if (S.mode === 'fight' && S.dozing)
+      big(g, `${S.dozing.name}, ARE YOU THERE? ${Math.ceil(S.dozing.left / 60)}`, 320, 36, 1);
   }
 }
 function loop(now) {
+  requestAnimationFrame(loop); // first, so one bad frame can never freeze the TV
   acc += Math.min(100, now - prev);
   prev = now;
   let n = 0;
   while (acc >= 1000 / 60 && n < 6) {
-    tick();
     acc -= 1000 / 60;
     n++;
+    tick();
   }
-  if (n) draw();
-  requestAnimationFrame(loop);
+  try {
+    if (n) draw();
+  } catch (e) {
+    cv.width = W; // drops any half-finished clipping or fading
+    throw e;
+  }
 }
+// The browser stops drawing a hidden tab, which pauses a fight. People can still join and vote meanwhile.
+setInterval(() => {
+  if (!document.hidden || !['lobby', 'vote'].includes(S.mode)) return;
+  room();
+  publish();
+}, 500);
 // ---------- host controls
 au.preload();
 $('go').onclick = begin;
@@ -562,22 +652,41 @@ $('b-music').onclick = () => au.toggleMusic();
 $('b-skip').onclick = () => {
   skip();
 };
-$('b-end').onclick = endMatch;
 $('b-full').onclick = () =>
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
-$('b-new').onclick = () => {
-  if ($('b-new').dataset.sure) {
-    sessionStorage.removeItem('bb-room');
-    location.reload();
-  } else {
-    $('b-new').dataset.sure = 1;
-    $('b-new').textContent = 'SURE?';
-    setTimeout(() => {
-      delete $('b-new').dataset.sure;
-      $('b-new').textContent = 'NEW ROOM';
-    }, 2500);
-  }
-};
+// these two need a second click
+let leaving = false;
+for (const [id, go] of [
+  ['b-end', endMatch],
+  [
+    'b-new',
+    () => {
+      leaving = true;
+      sessionStorage.removeItem('bb-room');
+      location.reload();
+    },
+  ],
+]) {
+  const b = $(id),
+    label = b.textContent;
+  let t;
+  const reset = () => {
+    clearTimeout(t);
+    t = 0;
+    b.textContent = label;
+  };
+  b.onclick = () => {
+    if (t) {
+      reset();
+      go();
+    } else {
+      b.textContent = 'SURE?';
+      t = setTimeout(reset, 2500);
+    }
+  };
+}
+// give the keyboard back, so Enter doesn't press the last button again
+$('bar').addEventListener('click', () => document.activeElement?.blur());
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (S.mode === 'title' && (e.key === ' ' || e.key === 'Enter')) {
@@ -588,8 +697,8 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     skip();
   }
-  if (e.key === 'm') au.toggleMusic();
-  if (e.key === 'f') $('b-full').click();
+  if (e.key === 'm' || e.key === 'M') au.toggleMusic();
+  if (e.key === 'f' || e.key === 'F') $('b-full').click();
 });
 let hide;
 addEventListener('mousemove', () => {
@@ -598,7 +707,7 @@ addEventListener('mousemove', () => {
   hide = setTimeout(() => document.body.classList.remove('show'), 2500);
 });
 addEventListener('beforeunload', (e) => {
-  if (S.mode === 'fight') e.preventDefault();
+  if (S.mode === 'fight' && !leaving) e.preventDefault();
 });
 const wake = async () => {
   try {
