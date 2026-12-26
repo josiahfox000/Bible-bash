@@ -83,6 +83,7 @@ async function openRoom(fresh) {
   if (code === old)
     try {
       S.party.restore(JSON.parse(sessionStorage.getItem('bb-who')) || [], Date.now());
+      S.party.setCpus(Number(sessionStorage.getItem('bb-cpus')) || 0);
     } catch {
       /* start with an empty room */
     }
@@ -131,7 +132,7 @@ async function begin() {
 function handle(e) {
   const P = S.party,
     q = P.players.get(e.pid);
-  if (e.t === 'join') au.sfx('coin');
+  if (e.t === 'join' || e.t === 'cpus') au.sfx('coin');
   if (e.t === 'pick') {
     S.picked[e.id] = S.clock;
     au.sfx('select');
@@ -167,13 +168,13 @@ function startFight() {
   S.t = 0;
   S.awake = {};
   S.cd = -1;
-  S.bots = null;
+  S.bots = list.filter((q) => q.cpu).map((q) => [q.pid, createBot(q.pid)]);
   au.fadeMusic(0.6);
   au.say(P.map, 3);
 }
 const skip = () => {
   if ((S.mode === 'lobby' || S.mode === 'vote') && !S.party.force(Date.now()))
-    S.note = { m: 'NEED AT LEAST 2 READY PLAYERS TO START', until: S.clock + 150 };
+    S.note = { m: 'NEED AT LEAST 2 READY - CPUS COUNT, BUT NOT WITHOUT A PERSON', until: S.clock + 150 };
 };
 const endMatch = () => {
   if (S.mode === 'fight' || S.mode === 'intro' || S.mode === 'finish') {
@@ -194,14 +195,24 @@ function room() {
 function publish() {
   const s = S.party.snapshot();
   S.net.publish(s);
-  const w = JSON.stringify(s.players.map(({ pid, name, pick }) => ({ pid, name, pick })));
+  sessionStorage.setItem('bb-cpus', S.party.cpus);
+  const w = JSON.stringify(s.players.filter((q) => !q.cpu).map(({ pid, name, pick }) => ({ pid, name, pick })));
   if (w !== who) sessionStorage.setItem('bb-who', (who = w));
 }
+const isCpu = (pid) => S.bots.some(([p]) => p === pid);
+const controls = () => {
+  const inp = { ...S.inputs };
+  for (const [p, b] of S.bots) inp[p] = { ...b(S.sim) };
+  return inp;
+};
+// only CPUs left fighting: nobody wants to sit through that at normal speed
+const rushing = () =>
+  S.mode === 'fight' && !S.sim.over && S.bots.length > 0 && S.sim.f.every((f) => f.st === 'out' || isCpu(f.pid));
 // Nobody touching a phone? Warn, then take that fighter out.
 function sleepers() {
   S.dozing = null;
   for (const f of S.sim.f) {
-    if (f.st === 'out' || f.st === 'dying' || S.sim.over) continue;
+    if (f.st === 'out' || f.st === 'dying' || S.sim.over || isCpu(f.pid)) continue;
     const i = S.inputs[f.pid],
       k = i ? `${i.j}|${i.a}` : '',
       w = (S.awake[f.pid] ||= { k, at: S.t });
@@ -221,6 +232,7 @@ function buttons() {
   if (S.mode === shown) return;
   shown = S.mode;
   $('b-skip').hidden = shown !== 'lobby' && shown !== 'vote';
+  $('b-less').hidden = $('b-more').hidden = $('b-skip').hidden;
   $('b-end').hidden = !['intro', 'fight', 'finish'].includes(shown);
 }
 function tick() {
@@ -265,9 +277,11 @@ function tick() {
     }
   } else if (S.mode === 'fight') {
     sleepers();
-    S.sim.step(S.inputs);
-    for (const e of S.sim.drain()) S.view.on(e, S.sim);
-    S.view.step(S.sim);
+    for (let k = rushing() ? 3 : 1; k > 0 && !S.sim.over; k--) {
+      S.sim.step(controls());
+      for (const e of S.sim.drain()) S.view.on(e, S.sim);
+      S.view.step(S.sim);
+    }
     if (S.sim.over) {
       P.finish();
       S.mode = 'finish';
@@ -284,7 +298,7 @@ function tick() {
   } else if (S.mode === 'finish') {
     if (S.t < 190) {
       if (S.t % 5 === 0) {
-        S.sim.step(S.inputs);
+        S.sim.step(controls());
         for (const e of S.sim.drain()) S.view.on(e, S.sim);
         S.view.step(S.sim);
       }
@@ -427,20 +441,25 @@ function drawLobby() {
     text(g, 'ROOM CODE', X + 76, y2, '#b89ac8', 0.5);
     big(g, S.code, X + 78, y2 + 11, 3);
     const L = P.live(),
-      rd = P.seated().length;
+      rd = P.seated().filter((q) => !q.cpu).length,
+      n = P.robots().length;
     text(g, `${L.length} HERE - ${rd} READY`, X + 76, 306, '#5dff5a', 0.5);
+    if (!P.autoAt)
+      text(g, n ? `+ ${n} CPU${n > 1 ? 'S' : ''}` : 'ADD CPUS ON YOUR PHONE', X + 76, 292, n ? '#ffe14a' : '#b89ac8', 0.5);
     if (P.autoAt) {
       text(g, "DON'T WANT TO WAIT?", X + 76, 278, '#b89ac8', 0.5);
       text(g, 'PRESS SPACE ON THE LAPTOP', X + 76, 289, '#ffe14a', 0.5);
     }
   }
   const L = P.live(),
-    noPick = L.filter((q) => !q.pick);
+    noPick = L.filter((q) => !q.pick),
+    alone = !L.length || L.length + P.robots().length < 2;
   let m;
   if (P.startAt) {
     const s = Math.ceil((P.startAt - Date.now()) / 1000);
     m = `STARTING IN ${Math.max(1, s)}`;
-  } else if (L.length < 2) m = 'NEED AT LEAST 2 PLAYERS';
+  } else if (!L.length) m = 'WAITING FOR SOMEONE TO JOIN';
+  else if (alone) m = 'NEED AT LEAST 2 - ADD A CPU ON YOUR PHONE';
   else if (P.autoAt && P.autoAt - Date.now() < 15000)
     m = `STARTING WITHOUT THE REST IN ${Math.max(1, Math.ceil((P.autoAt - Date.now()) / 1000))} - TAP YOUR PHONE TO WAIT`;
   else if (noPick.length)
@@ -455,14 +474,14 @@ function drawLobby() {
       L.filter((q) => !q.ready).map((q) => q.name),
       600,
     );
-  status(P.startAt || (!((S.clock >> 5) & 1) && L.length < 2) ? '' : m);
+  status(P.startAt || (!((S.clock >> 5) & 1) && alone) ? '' : m);
   if (P.startAt) big(g, m, 320, 339, 1);
 }
 function drawVote() {
   arcadeBack();
   big(g, 'VOTE FOR A BATTLEGROUND', 320, 12, 2);
   const P = S.party,
-    all = [...P.players.values()];
+    all = [...P.players.values()].filter((q) => !q.cpu);
   const best = Math.max(1, ...MAPS.map((m) => all.filter((q) => q.vote === m.id).length));
   MAPS.forEach((m, i) => {
     const w = 148,
@@ -503,6 +522,8 @@ function drawVote() {
     g.restore();
   }
   text(g, 'ROOM ' + S.code, W - 6, 4, '#ffab52', 1);
+  const n = P.robots().length;
+  if (n) text(g, `+ ${n} CPU${n > 1 ? 'S' : ''}`, 6, 4, '#ffab52', 0);
 }
 export function logo(x, y, t) {
   const bob = Math.sin(t * 0.04) * 2;
@@ -595,7 +616,7 @@ function draw() {
     logo(320, 62, S.clock);
     text(g, 'LAST DISCIPLE STANDING', 320, 206, '#fff', 0.5);
     if ((S.clock >> 5) & 1 || S.msg) big(g, S.msg || 'CLICK TO START', 320, 250, S.msg.length > 24 ? 1 : 2, ['#fff', '#ffe14a']);
-    text(g, '2 TO 12 PLAYERS - EVERYONE PLAYS ON THEIR PHONE', 320, 300, '#ffab52', 0.5);
+    text(g, '1 TO 12 PLAYERS ON THEIR PHONES - ADD CPUS IF YOU LIKE', 320, 300, '#ffab52', 0.5);
   } else if (S.mode === 'lobby') drawLobby();
   else if (S.mode === 'vote') drawVote();
   else if (S.mode === 'finish') drawFinish();
@@ -622,6 +643,7 @@ function draw() {
       }
     } else if (S.mode === 'fight' && S.t < 50)
       big(g, 'FIGHT!', 320, 116, S.t < 5 ? 9 : 7, ['#fff', '#ffe14a', '#ff8a1e', '#d3321d']);
+    else if (rushing()) big(g, 'FAST FORWARD >>', 320, 36, 1);
     else if (S.mode === 'fight' && S.dozing)
       big(g, `${S.dozing.name}, ARE YOU THERE? ${Math.ceil(S.dozing.left / 60)}`, 320, 36, 1);
   }
@@ -656,6 +678,9 @@ $('b-music').onclick = () => au.toggleMusic();
 $('b-skip').onclick = () => {
   skip();
 };
+const cpus = (d) => (S.mode === 'lobby' || S.mode === 'vote') && S.party.addCpus(d);
+$('b-less').onclick = () => cpus(-1);
+$('b-more').onclick = () => cpus(1);
 $('b-full').onclick = () =>
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
 // these two need a second click
@@ -701,6 +726,8 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     skip();
   }
+  if (e.key === '+' || e.key === '=') cpus(1);
+  if (e.key === '-') cpus(-1);
   if (e.key === 'm' || e.key === 'M') au.toggleMusic();
   if (e.key === 'f' || e.key === 'F') $('b-full').click();
 });

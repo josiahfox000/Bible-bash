@@ -1,15 +1,16 @@
 # Bible Bash
 
-An over-the-top 16-bit brawler for 2 to 12 people. The TV shows the fight, and everyone's phone is their controller. Last disciple standing wins.
+An over-the-top 16-bit brawler for 1 to 12 people, plus CPU fighters. The TV shows the fight, and everyone's phone is their controller. Last disciple standing wins.
 
 ## Playing
 1. Open the game website on a laptop, cast that tab to the TV (or use HDMI), and click to start.
 2. Everyone scans the QR code, types a name, picks a disciple and hits READY.
+   Tap **- / +** next to CPUS to add computer fighters. They give up their spot, or their disciple, if a person wants it.
 3. Vote for a map. Then fight.
 
 Controls: joystick to move (pull down to drop through a platform), JUMP (tap again in the air to double jump), FIGHT to hit or to grab the weapon you're standing on.
 
-Host: move the mouse for the buttons. **Space** starts early, **M** music, **F** full screen.
+Host: move the mouse for the buttons. **Space** starts early, **+ / -** adds or removes a CPU, **M** music, **F** full screen.
 
 ## Developer notes
 - `npm run build` builds into `dist/`. `npm test` runs the rules. `npm run e2e` plays a full game with a TV and phones.

@@ -146,6 +146,40 @@ input::placeholder {
     inset 4px 4px 0 #6a3a80,
     0 0 0 4px #12080f;
 }
+#cpus {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  font-size: 11px;
+  color: #ffe14a;
+}
+#cpus b {
+  min-width: 26px;
+  text-align: center;
+  font-weight: 400;
+  font-size: 14px;
+  color: #fff;
+}
+#cpus button {
+  font:
+    16px PS2P,
+    monospace;
+  width: 48px;
+  height: 44px;
+  padding: 0;
+  color: #ffe14a;
+  background: #3a1a4c;
+  border: 3px solid #6a3a80;
+  border-radius: 0;
+  touch-action: manipulation;
+}
+#cpus button:active {
+  background: #6a3a80;
+}
+#cpus button:disabled {
+  opacity: 0.35;
+}
 #grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(98px, 1fr));

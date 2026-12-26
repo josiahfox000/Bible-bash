@@ -17,6 +17,7 @@ let net = null,
   lastJoin = 0,
   netCode = '',
   joinTimer;
+const people = (r) => r.players.filter((p) => !p.cpu);
 const store = (k, v) => {
   try {
     if (v === undefined) return localStorage.getItem(k);
@@ -97,7 +98,7 @@ async function join() {
     net.send({ t: 'join', name });
     clearTimeout(joinTimer);
     joinTimer = setTimeout(() => {
-      if (me || (room && roomFull(room.players, MAX))) return;
+      if (me || (room && roomFull(people(room), MAX))) return;
       keep('bb-in', '');
       $('go').disabled = false;
       $('code').hidden = false;
@@ -131,7 +132,7 @@ for (const r of ROSTER) {
   b.append(n, t);
   b.onclick = () => {
     if (!me || me.ready) return;
-    const o = room.players.find((p) => p.pick === r.id && p.pid !== net.pid);
+    const o = people(room).find((p) => p.pick === r.id && p.pid !== net.pid);
     if (o) return;
     net.send({ t: 'pick', id: r.id });
   };
@@ -158,6 +159,11 @@ const paintMaps = () => {
 $('ready').onclick = () => {
   if (me?.pick) net.send({ t: 'ready', on: !me.ready });
 };
+for (const [id, d] of [
+  ['less', -1],
+  ['more', 1],
+])
+  $(id).onclick = () => net.send({ t: 'cpus', d });
 $('swap').onclick = () => net.send({ t: 'swap' });
 function onRoom(r) {
   if (r?.g !== 'bb' || !net) return;
@@ -173,7 +179,7 @@ function onRoom(r) {
   room = r;
   me = r.players.find((p) => p.pid === net.pid) || null;
   if (!me) {
-    if (roomFull(r.players, MAX)) {
+    if (roomFull(people(r), MAX)) {
       show('s-join');
       $('go').disabled = false;
       err(`The room is full (${MAX} players). You'll jump in if someone leaves`);
@@ -196,11 +202,15 @@ function onRoom(r) {
   }
   if (!me.ready || r.phase === 'lobby') {
     show('s-pick');
+    const n = r.players.length - people(r).length;
+    $('ncpu').textContent = n;
+    $('less').disabled = !n;
+    $('more').disabled = r.players.length >= MAX;
     for (const b of $('grid').children) {
       const o = r.players.find((p) => p.pick === b.dataset.id);
       const mine = o?.pid === me.pid;
       b.classList.toggle('mine', !!mine);
-      b.classList.toggle('taken', !!o && !mine);
+      b.classList.toggle('taken', !!o && !o.cpu && !mine);
       b.querySelector('i').textContent = mine ? 'YOU' : o ? o.name : byId[b.dataset.id].title;
     }
     $('grid').classList.toggle('locked', me.ready);

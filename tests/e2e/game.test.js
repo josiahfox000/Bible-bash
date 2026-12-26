@@ -184,3 +184,63 @@ test(`TV + ${N} phones, ${EMU ? 'Firebase emulator' : 'local'}`, { timeout: 1100
   assert.equal(await tv.evaluate(() => __bb.sim.winner?.id), 'judas', 'last phone still connected wins');
   assert.deepEqual(errs, []);
 });
+
+test('one phone against CPUs, all the way to the next vote', { timeout: 100000 }, async () => {
+  const errs = [],
+    c = await browser.newContext(),
+    c2 = EMU ? await browser.newContext() : c,
+    tv = await c.newPage(),
+    p = await c2.newPage();
+  for (const x of [tv, p]) x.on('pageerror', (e) => errs.push(e.message));
+  await tv.setViewportSize({ width: 1280, height: 720 });
+  await p.setViewportSize({ width: 320, height: 568 });
+  await tv.goto(`${base}?${Q}`);
+  await tv.waitForTimeout(1500);
+  await tv.click('#go');
+  await tv.waitForFunction(() => __bb.mode === 'lobby');
+  await p.goto(`${base}play.html?r=${await tv.evaluate(() => __bb.code)}&${Q}`);
+  await p.fill('#name', 'Josiah');
+  await p.click('#go');
+  await p.waitForSelector('#s-pick:not([hidden])');
+  for (let i = 1; i <= 3; i++) {
+    await p.click('#more');
+    await p.waitForFunction((n) => document.getElementById('ncpu').textContent === String(n), i);
+  }
+  await tv.keyboard.press('+');
+  await p.waitForFunction(() => document.getElementById('ncpu').textContent === '4');
+  await p.click('#less');
+  await p.waitForFunction(() => document.getElementById('ncpu').textContent === '3');
+  // take a disciple a CPU is holding
+  const id = await tv.evaluate(() => __bb.party.robots()[0].pick);
+  await p.click(`.card[data-id=${id}]`);
+  await p.waitForSelector(`.card.mine[data-id=${id}]`);
+  await tv.waitForTimeout(500);
+  await tv.screenshot({ path: SHOT + 'cpu-lobby.png' });
+  await p.evaluate(() => scrollTo(0, 0));
+  await p.screenshot({ path: SHOT + 'cpu-phone.png' });
+  await p.click('#ready');
+  await p.waitForSelector('#s-vote:not([hidden])', { timeout: 9000 });
+  await tv.waitForTimeout(700);
+  await tv.screenshot({ path: SHOT + 'cpu-vote.png' });
+  await p.click('.map[data-id=den]');
+  await tv.waitForFunction(() => __bb.mode === 'fight', null, { timeout: 15000 });
+  const at = await tv.evaluate(() => __bb.sim.f.map((f) => f.x));
+  await tv.waitForTimeout(1500);
+  assert.ok(
+    await tv.evaluate((a) => __bb.sim.f.filter((f, i) => f.pid.startsWith('cpu') && f.x !== a[i]).length >= 2, at),
+    'CPUs move',
+  );
+  // out of the fight: the CPUs finish it in fast forward
+  await tv.evaluate(() => {
+    for (const f of __bb.sim.f)
+      if (f.pid.startsWith('cpu')) f.stocks = 2;
+      else Object.assign(f, { stocks: 1, st: 'play', inv: 0, x: 20, y: 350, ground: false });
+  });
+  await tv.waitForTimeout(3000);
+  await tv.screenshot({ path: SHOT + 'cpu-rush.png' });
+  await tv.waitForFunction(() => __bb.mode === 'finish', null, { timeout: 50000 });
+  assert.ok(await tv.evaluate(() => __bb.sim.winner.pid.startsWith('cpu')));
+  await p.waitForSelector('#s-vote:not([hidden])', { timeout: 25000 });
+  assert.equal(await tv.evaluate(() => __bb.party.robots().length), 3);
+  assert.deepEqual(errs, []);
+});
