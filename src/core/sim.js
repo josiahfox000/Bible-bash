@@ -13,10 +13,10 @@ export const WEAPONS = {
   spear: { rarity: 'common', w: 18, wind: 4, active: 6, dur: 21, dmg: 9, kb: 3.5, reach: 47, top: 34, bot: 16 },
   bow: { rarity: 'common', w: 16, wind: 9, dur: 20, uses: 10 },
   shield: { rarity: 'common', w: 16, uses: 5 },
-  jawbone: { rarity: 'uncommon', w: 12, wind: 16, active: 6, dur: 38, dmg: 24, kb: 9, reach: 34, top: 52, bot: 0, uses: 3 },
-  trumpet: { rarity: 'rare', w: 8, wind: 10, dur: 32, dmg: 5, kb: 6.6, uses: 3 },
-  staff: { rarity: 'super', w: 5, wind: 16, dur: 36, dmg: 12, kb: 7.2, uses: 3 },
-  chariot: { rarity: 'legendary', w: 3, dmg: 22, kb: 7.5 },
+  jawbone: { rarity: 'uncommon', w: 12, wind: 16, active: 6, dur: 38, dmg: 24, kb: 7, reach: 34, top: 52, bot: 0, uses: 3 },
+  trumpet: { rarity: 'rare', w: 8, wind: 10, dur: 32, dmg: 5, kb: 5, uses: 3 },
+  staff: { rarity: 'super', w: 5, wind: 16, dur: 36, dmg: 12, kb: 5.8, uses: 3 },
+  chariot: { rarity: 'legendary', w: 3, dmg: 22, kb: 6.2 },
   ark: { rarity: 'legendary', w: 0 },
 };
 export const PROPS = {
@@ -136,8 +136,8 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   for (const [t, x, y] of S.props) addProp(t, x, y ?? S.floor[0].y);
   const back = []; // props waiting to come back
   let nextItem = 150;
-  let arks = [rand(1500, 3600)];
-  if (R() < 0.5) arks.push(arks[0] + rand(2700, 5400));
+  let arks = [rand(1200, 2700)];
+  if (R() < 0.5) arks.push(arks[0] + rand(1500, 3000));
   sim.hz.next = rand(780, 1200);
   if (!items) {
     nextItem = Infinity;
@@ -232,7 +232,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       f.last = { pid: by.pid, at: sim.clock };
       by.dealt += d;
     }
-    const k = Math.min(15, kb * (0.6 + 1.7 * (1 - f.hp / HP)));
+    const k = Math.min(11, kb * (0.6 + 1.4 * (1 - f.hp / HP)));
     if (!f.chariot) {
       f.vx = dir * k * 0.95;
       f.vy = -(k * up + 0.9);
@@ -477,7 +477,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       f.act = 'ride';
       for (const o of sim.f)
         if (o !== f && Math.abs(o.x - f.x - f.face * 6) < 28 && Math.abs(o.y - f.y) < 36 && !(f.cd[o.pid] > sim.clock)) {
-          if (hit(o, { dmg: 22, kb: 7.5, dir: f.face, by: f, srcX: f.x, kind: 'burn', heavy: true }))
+          if (hit(o, { dmg: 22, kb: 6.2, dir: f.face, by: f, srcX: f.x, kind: 'burn', heavy: true }))
             f.cd[o.pid] = sim.clock + 32;
         }
       for (const p of [...sim.props])
@@ -608,8 +608,8 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
               const big = p.type === 'table';
               if (
                 hit(o, {
-                  dmg: big ? 28 : 8,
-                  kb: big ? 9.5 : 3.6,
+                  dmg: big ? 22 : 8,
+                  kb: big ? 4.8 : 3.6,
                   dir: Math.sign(p.vx) || 1,
                   by: p.by,
                   kind: 'thudhit',
@@ -675,7 +675,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     sim.put = put;
     if (sim.clock >= nextItem) {
       const cnt = alive().length;
-      nextItem = sim.clock + rand(170, 330) / (0.7 + cnt * 0.09);
+      nextItem = sim.clock + rand(170, 330) / (0.6 + cnt * 0.14);
       if (sim.items.length < 3 + cnt * 0.5) {
         const T = Object.entries(WEAPONS).filter(([, w]) => w.w);
         let r = R() * T.reduce((a, [, w]) => a + w.w, 0);
@@ -740,7 +740,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
       for (const o of sim.f)
         if (!w.hit.has(o) && Math.abs(o.x - w.x) < 18 && o.y > w.y - 54 && o.y - 40 < w.y) {
           w.hit.add(o);
-          hit(o, { dmg: 12, kb: 7.2, dir: w.d, by: w.by, srcX: w.x - w.d * 20, kind: 'splash', heavy: true });
+          hit(o, { dmg: 12, kb: 5.8, dir: w.d, by: w.by, srcX: w.x - w.d * 20, kind: 'splash', heavy: true });
         }
       for (const p of [...sim.props])
         if (!w.hit.has(p) && Math.abs(p.x - w.x) < 18 && Math.abs(p.y - w.y) < 40) {
@@ -757,7 +757,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
           d = Math.hypot(dx, dy);
         if (!r.hit.has(o) && d < r.r + 10) {
           r.hit.add(o);
-          hit(o, { dmg: 5, kb: 6.6, dir: Math.sign(o.x - r.ox) || r.d, up: 0.5, by: r.by, kind: 'blast' });
+          hit(o, { dmg: 5, kb: 5, dir: Math.sign(o.x - r.ox) || r.d, up: 0.5, by: r.by, kind: 'blast' });
         }
       }
       for (const p of [...sim.props])
@@ -874,7 +874,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
         for (const o of sim.f)
           if (playing(o) && Math.abs(o.x - b.x) < 17 && o.y > b.y - ht + 4 && o.y < b.y + 12 && !(o.cd.st > sim.clock)) {
             o.cd.st = sim.clock + 7;
-            hit(o, { dmg: 40, kb: 3.4, dir: b.d, up: 0.35, srcX: b.x - b.d * 20, kind: 'trample', heavy: false });
+            hit(o, { dmg: 30, kb: 3, dir: b.d, up: 1.2, srcX: b.x - b.d * 20, kind: 'trample', heavy: false });
           }
         for (const p of [...sim.props])
           if (Math.abs(p.x - b.x) < 18 && Math.abs(p.y - b.y) < 6 && !p.fly) hitProp(p, b.d, 7, null);
