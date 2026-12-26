@@ -1,3 +1,5 @@
+"""Sound effects. Usage: make_sfx.py [names to redo...]"""
+import sys
 from audio_lib import *
 def brass(f, d, vol=1):
     t = t_(d); vib = 1 + .006 * np.sin(2 * np.pi * 5.5 * t); ph = 2 * np.pi * np.cumsum(f * vib * (1 - .06 * np.exp(-t / .03))) / SR
@@ -40,6 +42,12 @@ S = {
  'gong': reverb(clang([82, 131, 207, 311, 466, 702], 2.6, 1.6) + np.pad(hit(40, .5, 800), (0, int(2.6 * SR) - int(.5 * SR))), 2, .5),
  'rooster': mix((0, baa(620, .16)), (.2, baa(780, .14)), (.38, baa(980, .32)), (.72, baa(760, .5))), 'baa': baa(360, .6),
 }
+# TV speakers play almost nothing below 150 Hz, so the deep hits also need cracks and rubble higher up.
+def rubble(d, tau, lo=250, hi=1600): return filt(noise(d), 'bandpass', [lo, hi]) * env(d, tau, .004)
+S['heavy'] = mix((0, norm(S['heavy'])), (0, 1.1 * norm(rubble(.3, .06))))
+S['splat'] = mix((0, norm(S['splat'])), (0, 1.0 * norm(rubble(.9, .16))))
+S['slab'] = mix((0, norm(S['slab'])), (0, .9 * norm(rubble(1.2, .25, 200, 1100))), *[(.1 + i * .11, .5 / (1 + i * .3) * norm(rubble(.15, .03, 400, 2200))) for i in range(5)])
+S['quake'] = norm(S['quake']) + .8 * norm(rubble(3.2, 9, 160, 700) * (1 + .7 * np.sin(2 * np.pi * 9 * t_(3.2))) * np.minimum(1, t_(3.2) / .8) * np.minimum(1, (3.2 - t_(3.2)) / .6))
 if __name__ == '__main__':
-    for k, x in S.items(): save('s_' + k, x, 64)
+    for k in sys.argv[1:] or S: save('s_' + k, S[k], 64)
     print(len(S))

@@ -204,6 +204,10 @@ function tick() {
     S.sim.step(inp);
     for (const e of S.sim.drain()) S.view.on(e, S.sim);
     S.view.step(S.sim);
+  } else if (S.mode === 'vote') {
+    const n = P.voteEnds && !P.closeAt ? Math.ceil((P.voteEnds - Date.now()) / 1000) : 9;
+    if (n !== S.count && n > 0 && n <= 5) au.sfx('tick', 1);
+    S.count = n;
   } else if (S.mode === 'intro') {
     const n = Math.floor((S.t - 110) / 48);
     if (n !== S.cd && n >= 0) {
@@ -256,10 +260,11 @@ function tick() {
       }
       w.x = Math.max(110, Math.min(530, w.x));
       S.sim.calm();
-      au.sfx('angels', 0.8);
+      au.sfx('angels', 0.5);
       au.say(w.id, 4);
     } else {
       S.view.step(S.sim);
+      au.sigSfx(S.sim.winner.id, S.t - 224);
       const L = 190 + SIGS[S.sim.winner.id].dur + 70;
       if (S.t >= L + 50) P.goVote();
     }
@@ -549,6 +554,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 // ---------- host controls
+au.preload();
 $('go').onclick = begin;
 $('b-music').onclick = () => au.toggleMusic();
 $('b-skip').onclick = () => {

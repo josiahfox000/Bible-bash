@@ -6,7 +6,7 @@ import { drawItem, prop, CHUNK, arrow, RARE, ark } from './items.js';
 import { WEAPONS, PROPS, HP, DESCEND } from '../core/sim.js';
 import { byId } from '../core/roster.js';
 import { beast, OX, OY } from './rig.js';
-import { sfx, say } from './audio.js';
+import { sfx, say, hushAngels } from './audio.js';
 import { bolt } from './sigs.js';
 const W = 640,
   H = 360;
@@ -27,7 +27,7 @@ export function createView({ quiet = false } = {}) {
     fx = [],
     shake = 0,
     banner = null,
-    angelStop = null;
+    singing = false;
   const snd = quiet ? () => {} : sfx,
     voice = quiet ? () => {} : say;
   const part = (x, y, vx, vy, life, col, s = 2, gv = 0.15) => {
@@ -204,7 +204,8 @@ export function createView({ quiet = false } = {}) {
         break;
       }
       case 'heaven':
-        angelStop = snd('angels', 0.9);
+        snd('angels', 0.8);
+        singing = !quiet;
         fx.push({ k: 'heaven', x: e.x, t: 0, pid: 0 });
         break;
       case 'final':
@@ -291,6 +292,10 @@ export function createView({ quiet = false } = {}) {
     fx = fx.filter(
       (f) => f.t < { star: 9, ring: 14, puff: 16, column: 34, smite: 60, soul: 80, heaven: DESCEND + 40, dove: 150 }[f.k],
     );
+    if (singing && !sim.f.some((f) => f.st === 'descend')) {
+      singing = false;
+      hushAngels();
+    }
     if (banner && --banner.life <= 0) banner = null;
     shake *= 0.86;
     if (shake < 0.3) shake = 0;
