@@ -1,5 +1,6 @@
 // The twelve specials: how the bar fills and what each move does. Pure logic; the drawing is in src/tv/specials.js.
 import { W, H } from './stages.js';
+import { seaEdge } from './hazards.js';
 export const FULL = 120, // damage dealt that fills the bar on its own
   ALIVE = 3000; // steps alive (50 s) that fill it on their own
 // dur: how long the caster is busy (and can't be hurt)
@@ -20,11 +21,43 @@ export const SPECIALS = {
 // Peter's flood: how long it rises, stays and drains, where the surface stops, and what it costs to be under it.
 // Standing on the floor from start to finish takes about 80 of 100 health; a high platform goes under later.
 export const FLOOD = { rise: 60, hold: 190, drain: 60, top: 92, every: 15, dmg: 4.6 };
+// Thaddaeus's whirlwind: `foot` wide at his feet, `top` wide at height `h`; `pull` is how far off it drags people in.
+// The pull is weaker than a jump's steering and he is only a little faster than a runner, so both get you out.
+export const WHIRL = {
+  from: 28,
+  every: 14,
+  end: 104,
+  h: 104,
+  foot: 10,
+  top: 50,
+  pull: 125,
+  drag: 0.2,
+  speed: 3.6,
+  dmg: 5,
+  burst: 90,
+};
+export const whirlW = (v) => WHIRL.foot + (WHIRL.top - WHIRL.foot) * v; // half-width at height v (0..1)
+// Simon's charge: the flames behind him burn too, as far back as he has run on this pass
+// first: what the first person he meets on a pass takes; every one after that takes a bit less, down to `least`
+export const ZEAL = { speed: 10, climb: 4, trail: 60, first: 21, less: 4, least: 10 };
 export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS }) {
   const fx = (sim.fx = []); // everything a special has put into the world
   const floorY = sim.floor[0].y,
     L = () => sim.floor[0].x,
     Rt = () => sim.floor.at(-1).x + sim.floor.at(-1).w;
+  // the ends of the floor somebody can charge along: not the half of the ship that is gone, nor the one still out at sea
+  const ends = (f) => {
+    const runs = [];
+    for (const q of [...sim.floor].sort((a, b) => a.x - b.x)) {
+      if (q.y > H - 10 || q.x > W - 50 || q.x + q.w < 50) continue;
+      const u = runs.at(-1);
+      if (u && q.x - u[1] < 60) u[1] = Math.max(u[1], q.x + q.w);
+      else runs.push([q.x, q.x + q.w]);
+    }
+    const off = ([a, b]) => Math.max(a - f.x, f.x - b, 0);
+    const [a, b] = runs.sort((p, q) => off(p) - off(q))[0] || [0, W];
+    return [Math.max(a, 0), Math.min(b, W)];
+  };
   const add = (k, by, o) => {
     const e = { k, by, t: 0, hit: new Set(), ...o };
     fx.push(e);
@@ -148,42 +181,88 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       }
     },
     thad(f, t, inp) {
-      const go = t > 14 && t < 104;
-      f.vx += ((go ? inp.x * 4.4 : 0) - f.vx) * 0.12;
+      const go = t > 14 && t < WHIRL.end;
+      f.vx += ((go ? inp.x * WHIRL.speed : 0) - f.vx) * 0.12;
       if (go) {
         if (t === 15) boom('whirl', f.x, f.y);
         for (const o of sim.f)
-          if (enemy(f, o) && o.inv <= 0 && Math.abs(o.x - f.x) < 95 && Math.abs(o.y - f.y) < 70)
-            o.vx += Math.sign(f.x - o.x) * 0.32; // everyone nearby is dragged in
-        if (t % 15 === 0) area({ by: f }, f.x - 30, f.x + 30, f.y - 70, f.y + 2, { dmg: 6, kb: 1.4, up: 1.6 }, new Set());
+          if (enemy(f, o) && o.inv <= 0 && Math.abs(o.x - f.x) < WHIRL.pull && Math.abs(o.y - f.y) < 70)
+            o.vx += Math.sign(f.x - o.x) * WHIRL.drag; // everyone nearby is dragged in
+        if (t >= WHIRL.from && t % WHIRL.every === 0) {
+          // a funnel, not a box: four slices, wider toward the top
+          const once = new Set(),
+            n = 4;
+          for (let i = 0; i < n; i++) {
+            const w = whirlW((i + 0.5) / n),
+              y = f.y - (WHIRL.h * i) / n;
+            area({ by: f }, f.x - w, f.x + w, y - WHIRL.h / n, y + (i ? 0 : 2), { dmg: WHIRL.dmg, kb: 1.4, up: 1.6 }, once);
+          }
+        }
       }
-      if (t === 104) {
-        boom('burst', f.x, f.y - 24);
-        area({ by: f }, f.x - 58, f.x + 58, f.y - 90, f.y + 6, { dmg: 16, kb: 7, up: 0.9, heavy: true }, new Set());
+      if (t === WHIRL.end) {
+        boom('burst', f.x, f.y - 24, { r: WHIRL.burst });
+        // round, like the ring that is drawn
+        const r = WHIRL.burst,
+          once = new Set();
+        for (let y = -r; y < 30; y += 10) {
+          const w = Math.sqrt(r * r - Math.min(y * y, (y + 10) ** 2));
+          area({ by: f }, f.x - w, f.x + w, f.y - 24 + y, f.y - 14 + y, { dmg: 16, kb: 5.6, up: 0.9, heavy: true }, once);
+        }
       }
       return true;
     },
-    simon(f, t) {
+    simon(f, t, inp) {
+      let [l, r] = ends(f);
+      if (sim.sea > 0) {
+        // the walls of water turn him round
+        l = Math.max(l, seaEdge(sim.sea));
+        r = Math.min(r, W - seaEdge(sim.sea));
+      }
       if (t === 1) f.pass = 0;
       if (t < 18) {
         f.vx = 0;
+        if (Math.abs(inp.x) > 0.3) f.face = Math.sign(inp.x); // aim while he crouches
         return true;
       }
-      if (t === 18) {
+      const start = () => {
         f.hitset = new Set();
+        f.run = f.met = 0;
+        // he makes for the level the nearest person is on now. Changing level after he sets off is how to dodge him.
+        const o = nearest(f, f.x, f.y);
+        const under =
+          o && [...sim.plats, ...sim.floor].filter((q) => !q.gone && o.x > q.x - 6 && o.x < q.x + q.w + 6 && q.y > o.y - 3);
+        f.level = under?.length ? Math.min(...under.map((q) => q.y)) : f.y;
         boom('dash', f.x, f.y);
+      };
+      if (t === 18) {
+        if (f.face > 0 ? f.x > r - 60 : f.x < l + 60) f.face = -f.face; // no room that way: that would waste a pass
+        start();
       }
-      f.vx = f.face * 10;
-      area({ by: f }, f.x - 20, f.x + 20, f.y - 46, f.y + 2, { dmg: 14, kb: 5, up: 0.9, dir: f.face }, f.hitset);
-      if ((f.face > 0 && f.x > Rt() - 26) || (f.face < 0 && f.x < L() + 26)) {
+      f.vx = f.face * ZEAL.speed;
+      const dy = Math.max(-ZEAL.climb, Math.min(ZEAL.climb, f.level - f.y));
+      if (Math.abs(dy) > 0.5) {
+        f.y += dy;
+        f.ground = false;
+      }
+      const back = f.x - f.face * Math.min(ZEAL.trail, f.run),
+        front = f.x + f.face * 20;
+      f.run += ZEAL.speed;
+      f.met += area(
+        { by: f },
+        Math.min(back, front, f.x - 20),
+        Math.max(back, front, f.x + 20),
+        f.y - 46,
+        f.y + 2,
+        { dmg: Math.max(ZEAL.least, ZEAL.first - ZEAL.less * f.met), kb: 4.4, up: 0.9, dir: f.face },
+        f.hitset,
+      );
+      if (f.face > 0 ? f.x > r - 26 : f.x < l + 26) {
+        f.face = -f.face;
         if (++f.pass >= 2) {
           f.dur = 0;
           f.vx = 0;
-        } else {
-          boom('dash', f.x, f.y);
-          f.hitset = new Set();
-        }
-        f.face = -f.face;
+          f.inv = Math.min(f.inv, 12); // it was set for the longest charge there could be
+        } else start();
       }
       return true;
     },
@@ -200,9 +279,16 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       f.jumps = 1;
     }
     if (own) {
-      const x = f.x + f.vx;
-      if (x < L() + 16) f.vx = Math.max(f.vx, L() + 16 - f.x > 12 ? 12 : L() + 16 - f.x);
-      if (x > Rt() - 16) f.vx = Math.min(f.vx, Rt() - 16 - f.x < -12 ? -12 : Rt() - 16 - f.x);
+      const x = f.x + f.vx,
+        [l, r] = ends(f);
+      if (x < l + 16) f.vx = Math.max(f.vx, Math.min(12, l + 16 - f.x));
+      if (x > r - 16) f.vx = Math.min(f.vx, Math.max(-12, r - 16 - f.x));
+      // a deck that is higher than their feet (tilting up, or the other ship's) lifts them, it isn't a wall
+      if (sim.ship?.half)
+        for (const q of sim.floor) {
+          const n = f.x + f.vx;
+          if (n > q.x - 8 && n < q.x + q.w + 8 && f.y > q.y && f.y < q.y + q.h) f.y = q.y;
+        }
     }
   };
   sim.startSpecial = (f) => {
