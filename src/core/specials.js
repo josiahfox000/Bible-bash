@@ -40,6 +40,22 @@ export const NET = { dmg: 30, share: 3, least: 22, kb: 6 };
 // James's storm: bolts in all, how often one person can be aimed at and be hurt, the warning before a bolt lands, the gap
 // between marks, when the last mark can appear, steps of running it aims ahead, and half the width of a bolt.
 export const STORM = { bolts: 6, aims: 4, each: 2, warn: 32, gap: 9, last: 150, lead: 6, r: 18, dmg: 18, kb: 4.6 };
+// John's eagle: it flies this far above the ground of whoever it is after, so a platform or a well-timed jump is over it.
+// A lane shows the height for `warn` / `back` steps before each pass.
+// Everyone it strikes tires it: each hit is `tire` times the last. The boxes are the drawn bird: beak to tail, then wings.
+export const EAGLE = {
+  up: 20,
+  warn: 18,
+  back: 34,
+  dmg: 22,
+  tire: 0.74,
+  least: 4,
+  kb: 4,
+  body: [-46, 40, -8, 14],
+  wings: [-20, 28, -29, 22],
+};
+// Philip's food: each loaf that reaches the same person fills them up a bit more, so it hurts less; it hops on to others.
+export const FOOD = { dmg: [9, 7, 6, 5, 4, 3, 2, 1], hops: 1 };
 export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS }) {
   const fx = (sim.fx = []); // everything a special has put into the world
   let lastCast = -999;
@@ -130,10 +146,12 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       if (t === 14) add('storm', f, { x: f.x, n: 0, next: 0, seen: new Map(), took: new Map(), marks: [] });
     },
     john(f, t) {
-      if (t === 12) add('eagle', f, { x: f.face > 0 ? -70 : W + 70, y: f.y - 32, d: f.face, pass: 0 });
+      if (t === 12)
+        add('eagle', f, { x: f.face > 0 ? -70 : W + 70, y: f.y - EAGLE.up, d: f.face, pass: 0, n: 0, wait: EAGLE.warn });
     },
     philip(f, t, inp) {
       if (Math.abs(inp.x) > 0.3) f.face = Math.sign(inp.x);
+      if (t === 12) f.fed = new Map(); // who has eaten how much
       if (t >= 12 && t < 76 && t % 4 === 0) {
         const i = (t - 12) / 4;
         add('food', f, {
@@ -142,6 +160,7 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
           vx: f.face * (6 + (i % 3)),
           vy: -2.6 + ((i * 5) % 7) * 0.55,
           i,
+          fed: f.fed,
         });
         boom('toss', f.x + f.face * 14, f.y - 28);
       }
@@ -473,12 +492,24 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       return !e.marks.length && (e.n >= STORM.bolts || e.t >= STORM.last);
     },
     eagle(e) {
+      if (e.wait > 0) {
+        e.wait--;
+        return false;
+      }
       e.x += e.d * 9;
-      area(e, e.x - 38, e.x + 38, e.y - 34, e.y + 30, { dmg: 18, kb: 5.6, up: 0.8, dir: e.d });
+      for (const [x0, x1, y0, y1] of [EAGLE.body, EAGLE.wings])
+        e.n += area(e, e.x + (e.d > 0 ? x0 : -x1), e.x + (e.d > 0 ? x1 : -x0), e.y + y0, e.y + y1, {
+          dmg: Math.max(EAGLE.least, EAGLE.dmg * EAGLE.tire ** e.n),
+          kb: EAGLE.kb,
+          up: 0.8,
+          dir: e.d,
+        });
       if ((e.d > 0 && e.x > W + 80) || (e.d < 0 && e.x < -80)) {
         if (++e.pass > 1) return true;
         e.d = -e.d;
-        e.y = Math.max(70, Math.min(floorY - 32, (nearest(e.by, W / 2, e.y)?.y ?? e.y) - 20)); // comes back for whoever is left
+        // comes back for whoever is left
+        e.y = Math.max(70, Math.min(floorY, nearest(e.by, W / 2, e.y)?.y ?? e.y + EAGLE.up) - EAGLE.up);
+        e.wait = EAGLE.back;
         e.hit = new Set();
         boom('screech', e.x, e.y);
       }
@@ -487,11 +518,27 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       e.x += e.vx;
       e.vy += 0.13;
       e.y += e.vy;
-      if (area(e, e.x - 7, e.x + 7, e.y - 6, e.y + 6, { dmg: 7, kb: 2.8, up: 0.7, dir: Math.sign(e.vx) })) {
+      const x0 = e.x - 8,
+        x1 = e.x + 8,
+        y0 = e.y - 6,
+        y1 = e.y + 6,
+        o = sim.f.find(
+          (q) => enemy(e.by, q) && q.inv <= 0 && !e.hit.has(q) && x1 > q.x - 8 && x0 < q.x + 8 && y1 > q.y - 42 && y0 < q.y,
+        );
+      if (o) {
+        // one mouth at a time, then it hops on to the next
+        const n = e.fed.get(o) || 0,
+          dir = Math.sign(e.vx);
+        e.fed.set(o, n + 1);
+        e.hit.add(o);
+        hit(o, { dmg: FOOD.dmg[Math.min(n, 7)], kb: 2.8, up: 0.7, dir, srcX: e.by.x, by: e.by, kind: 'special', sp: true });
         boom('crumb', e.x, e.y);
-        return true;
+        e.vy = -2.2;
+        if (e.hit.size > FOOD.hops) return true;
       }
-      return e.y > floorY + 60 || e.x < -20 || e.x > W + 20 || e.t > 90 || e.hit.size > 0;
+      const thing = new Set(sim.f);
+      if (area(e, x0, x1, y0, y1, { dmg: 7, dir: Math.sign(e.vx) }, thing)) boom('crumb', e.x, e.y);
+      return e.y > floorY + 60 || e.x < -20 || e.x > W + 20 || e.t > 120 || thing.size > sim.f.length;
     },
     tree(e) {
       // it stands on a floor that can tilt, sail or drop away
