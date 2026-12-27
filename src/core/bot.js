@@ -61,6 +61,36 @@ function scorching(sim, me, dir) {
     return d * dir > 0 && Math.abs(d) < 74;
   });
 }
+// When a CPU lets its special go: how far away the target may be, how far above or below, and whether it has to be in front.
+const AIM = {
+  peter: { x: 640, y: 300 },
+  andrew: { x: 165, y: 48, front: 1 },
+  james: { x: 640, y: 300 },
+  john: { x: 420, y: 40 },
+  philip: { x: 170, y: 36, front: 1 },
+  bart: { x: 170, y: 36, near: 24 },
+  matthew: { x: 640, y: 300 },
+  thomas: { x: 85, y: 50 },
+  less: { x: 220, y: 110 },
+  thad: { x: 80, y: 40 },
+  simon: { x: 320, y: 32 },
+  judas: { x: 260, y: 160 },
+};
+// What a CPU tries when it sees somebody else's: hop (jump, and jump again), run (away from them), climb (to higher ground).
+// far: it only bothers inside this distance. for: how long it keeps at it.
+const DODGE = {
+  peter: { how: 'climb', far: 640, for: 90 },
+  andrew: { how: 'hop', far: 200, for: 34 },
+  james: { how: 'run', far: 640, for: 80 },
+  john: { how: 'hop', far: 640, for: 60 },
+  philip: { how: 'hop', far: 260, for: 70 },
+  bart: { how: 'hop', far: 230, for: 40 },
+  thomas: { how: 'run', far: 120, for: 90 },
+  less: { how: 'climb', far: 200, for: 70 },
+  thad: { how: 'run', far: 140, for: 90 },
+  simon: { how: 'hop', far: 640, for: 70 },
+  judas: { how: 'run', far: 300, for: 60 },
+};
 // opt is for Philistines: foe, lag (steps between thoughts), aggro (chance to swing), speed
 export function createBot(pid, R = Math.random, { foe = false, lag = 0, aggro = 0.75, speed = 1 } = {}) {
   const s = { x: 0, d: 0, j: 0, a: 0, s: 0 };
@@ -68,7 +98,41 @@ export function createBot(pid, R = Math.random, { foe = false, lag = 0, aggro = 
     dizzy = 0, // how long left has been right
     heed = true,
     fleeing = false,
+    full = 0, // when the bar filled up
+    danger = null, // the last special it saw start: whose, and when it will react (if it noticed at all)
     hazard = null;
+  // a special coming its way: about half are noticed, a third to half a second late, and the way out is not always the right one
+  function dodge(sim, me) {
+    for (const o of sim.f)
+      if (o !== me && o.act === 'special' && o.dur > 0 && !(danger?.by === o && sim.clock - danger.seen < 420)) {
+        if (!DODGE[o.id] || (sim.team && !o.foe)) continue;
+        danger = { by: o, seen: sim.clock, at: R() < 0.55 ? sim.clock + 16 + Math.floor(R() * 14) : Infinity, hop: 0 };
+      }
+    const D = danger && DODGE[danger.by.id],
+      t = danger ? sim.clock - danger.at : -1;
+    if (!D || t < 0 || t > D.for || me.stun || Math.abs(danger.by.x - me.x) > D.far) return false;
+    const by = danger.by,
+      flat = sim.floor.filter((q) => !q.gone),
+      dir = Math.sign(me.x - by.x) || 1,
+      firm = (x) => flat.some((q) => x > q.x + 10 && x < q.x + q.w - 10);
+    s.d = 0;
+    s.x = firm(me.x + dir * 26) ? dir : 0;
+    let up = D.how === 'hop';
+    if (D.how === 'climb') {
+      const p = sim.plats
+        .filter((q) => q.y < me.y - 10 && q.y > me.y - 115)
+        .sort((a, b) => Math.abs(a.x + a.w / 2 - me.x) - Math.abs(b.x + b.w / 2 - me.x))[0];
+      if (!p) return false;
+      const to = Math.max(p.x + 14, Math.min(p.x + p.w - 14, me.x));
+      s.x = Math.abs(to - me.x) > 4 ? Math.sign(to - me.x) : 0;
+      up = Math.abs(to - me.x) < 40;
+    }
+    if (up && sim.clock > danger.hop && (me.ground || (me.vy > 0 && me.jumps < 2))) {
+      s.j++;
+      danger.hop = sim.clock + 14;
+    }
+    return true;
+  }
   // Babel fools a CPU for a second or two, then it works it out, like a person would
   return (sim) => {
     dizzy = sim.mixed ? dizzy + 1 : 0;
@@ -151,6 +215,7 @@ export function createBot(pid, R = Math.random, { foe = false, lag = 0, aggro = 
       }
       return s;
     }
+    if (!foe && dodge(sim, me)) return s;
     if (--think > 0) return s;
     think = (lag || 4) + Math.floor(R() * (lag || 10));
     let tgt = null,
@@ -191,7 +256,13 @@ export function createBot(pid, R = Math.random, { foe = false, lag = 0, aggro = 
       dy = tgt.y - me.y,
       rng = (tgt.item ? 8 : me.weapon?.type === 'bow' ? 150 : me.weapon ? 34 : 18) + (tgt.big ? 18 : 0);
     s.x = Math.abs(dx) > rng ? Math.sign(dx) : Math.sign(dx) * (Math.sign(dx) !== me.face ? 1 : 0);
-    if (!foe && me.sp >= 1 && !tgt.item && Math.abs(dx) < 150 && Math.abs(dy) < 70 && R() < 0.3) s.s++;
+    if (me.sp < 1) full = sim.clock;
+    if (!foe && me.sp >= 1 && !tgt.item && !(tgt.inv > 30)) {
+      // a sensible moment for this one, never on somebody still flashing from a respawn; after five seconds of waiting, any moment will do
+      const A = (sim.clock - full < 300 && AIM[me.id]) || { x: 150, y: 70 },
+        far = Math.abs(dx);
+      if (far < A.x && far > (A.near || 0) && Math.abs(dy) < A.y && !(A.front && Math.sign(dx) !== me.face) && R() < 0.3) s.s++;
+    }
     s.d = dy > 30 && R() < 0.5 ? 1 : 0;
     if (dy < -30 && R() < 0.5) s.j++;
     if (Math.abs(dx) <= rng + 6 && Math.abs(dy) < 34 && R() < aggro) s.a++;
