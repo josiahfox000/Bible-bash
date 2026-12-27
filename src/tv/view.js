@@ -1,6 +1,6 @@
 // Draws a running match and turns rule events into sparks, shakes and sounds.
 import { R, art, big, circle, disc, hash, line, text, tw, rot } from './gfx.js';
-import { drawFighter, put, headIcon, drawBoss, bossFrame } from './actor.js';
+import { drawFighter, FOE, put, headIcon, drawBoss, bossFrame } from './actor.js';
 import { drawBack, drawStage, drawJesus, dove } from './stageart.js';
 import { drawFront } from './stageart2.js';
 import { drawFruit } from './stageart3.js';
@@ -859,7 +859,7 @@ export function createView({ quiet = false } = {}) {
       if (f.st === 'dead' && f.t > 50 && f.t & 2) continue;
       if (f.st === 'dying' && f.t > 60 && f.t & 2) continue;
       if (f === o.star) continue;
-      drawFighter(g, f, c, { still: sim.clock < 60 });
+      drawFighter(g, f, c, { still: sim.clock < 60, team: sim.team });
     }
     if (sim.hz.kind === 'dark') {
       // drawn under shots, waves and sparks, so blows light up the dark
@@ -875,7 +875,8 @@ export function createView({ quiet = false } = {}) {
           if (it.type === 'ark') drawItem(g, it, c, RARE.legendary);
           else R(g, RARE[WEAPONS[it.type].rarity], it.x - 2, it.y - 13, 5, 5);
         for (const f of order)
-          if ((f.st === 'play' || f.st === 'descend') && f !== o.star) drawFighter(g, f, c, { outline: byId[f.id].color });
+          if ((f.st === 'play' || f.st === 'descend') && f !== o.star)
+            drawFighter(g, f, c, { outline: f.foe ? FOE : byId[f.id].color });
         if (B) drawBoss(g, B, c, '#ff5a30');
       }
     }

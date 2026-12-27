@@ -588,7 +588,8 @@ function drawJoin() {
   // never hide a fighter clawing their way back up
   if (S.mode === 'fight')
     for (const f of S.sim.f)
-      if (f.st === 'play' && f.x > x - 14 && f.y > y - 10) drawFighter(g, f, S.sim.clock, { outline: byId[f.id].color });
+      if (f.st === 'play' && f.x > x - 14 && f.y > y - 10)
+        drawFighter(g, f, S.sim.clock, { outline: f.foe ? '#ff1c1c' : byId[f.id].color });
   const wait = S.party.live().filter((p) => !p.m && !S.party.inMatch(p.pid));
   if (S.hello?.until > S.clock) big(g, `${S.hello.name} IS IN NEXT ROUND!`, 6, H - 14, 1, ['#fff', '#b8ffb0', '#5dff5a'], 0);
   else if (wait.length)

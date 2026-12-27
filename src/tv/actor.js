@@ -29,25 +29,37 @@ export function drawSig(g, id, x, y, t, face = 1) {
   put(g, tint ? f.solid(tint) : f.c, x + (S.dx?.(t) || 0), yy, face, S.clip ? y + 2 : undefined);
   S.front?.(g, x, y, t);
 }
+export const FOE = '#ff1c1c';
 const glow = (g, f, col, x, y, face, r = 1) => {
   const s = f.solid(col);
-  for (const [a, b] of r > 1
+  for (const [a, b] of r > 2
     ? [
-        [-2, 0],
-        [2, 0],
-        [0, -2],
-        [0, 2],
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
+        [-3, 0],
+        [3, 0],
+        [0, -3],
+        [0, 3],
+        [-2, -2],
+        [2, -2],
+        [2, 2],
+        [-2, 2],
       ]
-    : [
-        [-1, 0],
-        [1, 0],
-        [0, -1],
-        [0, 1],
-      ])
+    : r > 1
+      ? [
+          [-2, 0],
+          [2, 0],
+          [0, -2],
+          [0, 2],
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ]
+      : [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1],
+        ])
     put(g, s, x + a, y + b, face);
 };
 export function drawFighter(g, f, clock, o = {}) {
@@ -77,6 +89,15 @@ export function drawFighter(g, f, clock, o = {}) {
     else if (f.act !== 'special') drawArms(g, f, s, x, y, face, o.outline);
     return;
   }
+  // Philistines always carry a steady red glow; red then means enemy, so a hurt disciple pulses amber instead
+  if (f.foe && f.st === 'play') {
+    g.save();
+    g.globalAlpha = 0.45;
+    glow(g, s, FOE, x, by, face, 3);
+    g.restore();
+    glow(g, s, FOE, x, by, face, 2);
+  }
+  const hurt = o.team ? '#ffb020' : '#ff2412';
   if (f.inv > 0 && f.st === 'play' && !o.still && (clock >> 2) & 1 && clock > 60) {
     glow(g, s, '#fff6b0', x, by, face);
   }
@@ -89,14 +110,14 @@ export function drawFighter(g, f, clock, o = {}) {
     g.save();
     const u = 1 - hp / 45;
     g.globalAlpha = (0.35 + 0.5 * u) * (0.6 + 0.4 * Math.sin(clock * (0.12 + u * 0.22)));
-    glow(g, s, '#ff2412', x, by, face, u > 0.4 ? 2 : 1);
+    glow(g, s, hurt, x, by, face, u > 0.4 ? 2 : 1);
     g.restore();
   }
   put(g, f.flash > 2 ? s.solid('#ffffff') : s.c, x, by, face);
   if (low && f.flash <= 2) {
     g.save();
     g.globalAlpha = 0.12 + 0.25 * (1 - hp / 45) * (0.6 + 0.4 * Math.sin(clock * 0.2));
-    put(g, s.solid('#ff2412'), x, by, face);
+    put(g, s.solid(hurt), x, by, face);
     g.restore();
   }
   if (f.chariot) {
