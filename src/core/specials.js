@@ -22,6 +22,9 @@ export const SPECIALS = {
 // Everyone has `air` steps of breath before it hurts. Getting your head out gives `gasp` more, `gasps` times; after that
 // your arms are tired and you stay under. The water's pull is shared out: `dmg` each time for one person, less each for a crowd.
 export const FLOOD = { rise: 60, hold: 190, drain: 60, top: 92, every: 15, dmg: 3.2, share: 0.4, air: 60, gasp: 40, gasps: 2 };
+// Judas's kiss: how sharply it can turn (radians a step), how many steps it flies (afresh after each kiss), how close it must
+// pass to give up on someone, and the pause after a kiss.
+export const KISS = { speed: 4.6, turn: 0.025, life: 120, near: 130, wait: 16, dmg: 28, kb: 4 };
 export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS }) {
   const fx = (sim.fx = []); // everything a special has put into the world
   let lastCast = -999;
@@ -83,6 +86,14 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
     return n;
   }
   const boom = (k, x, y, o = {}) => emit('spfx', { k, x, y, ...o });
+
+  const aim = (e, o, turn = 9) => {
+    const was = Math.atan2(e.vy, e.vx),
+      a = Math.atan2(o.y - 24 - e.y, o.x - e.x) - was,
+      to = was + Math.max(-turn, Math.min(turn, Math.atan2(Math.sin(a), Math.cos(a))));
+    e.vx = Math.cos(to) * KISS.speed;
+    e.vy = Math.sin(to) * KISS.speed;
+  };
 
   // ---------- while the caster is busy. Returns true when the move sets its own speed.
   const CAST = {
@@ -193,7 +204,17 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       return true;
     },
     judas(f, t) {
-      if (t === 20) add('kiss', f, { x: f.x + f.face * 14, y: f.y - 32, vx: f.face * 3, vy: 0, n: 0 });
+      if (t !== 20) return;
+      // blown at the nearest person in front; if there is nobody there he turns round
+      const x = f.x + f.face * 4,
+        y = f.y - 32,
+        glow = sim.f.filter((o) => o.inv > 0),
+        o =
+          nearest(f, x, y, new Set([...glow, ...sim.f.filter((q) => (q.x - f.x) * f.face < -12)])) ||
+          nearest(f, x, y, new Set(glow));
+      if (o && (o.x - f.x) * f.face < -12) f.face = -f.face;
+      const e = add('kiss', f, { x: f.x + f.face * 4, y, vx: f.face * KISS.speed, vy: 0, n: 0, wait: o ? 0 : 1 });
+      if (o && (o.x - e.x) * f.face > 20) aim(e, o);
     },
   };
   sim.cast = (f, inp) => {
@@ -437,28 +458,50 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
         return true;
       }
     },
+    // Flies nose first and can only turn so fast: it follows someone who runs, but a jump at the right moment beats it.
+    // It gets one pass at each person. Whoever it has gone past, or who is still glowing from heaven, it ignores.
+    // After each kiss it hangs there a moment, then picks the next one: that pause is the next person's warning.
     kiss(e) {
-      const o = nearest(e.by, e.x, e.y, e.hit);
-      if (o) {
-        const a = Math.atan2(o.y - 24 - e.y, o.x - e.x);
-        e.vx += (Math.cos(a) * 5.4 - e.vx) * 0.16;
-        e.vy += (Math.sin(a) * 5.4 - e.vy) * 0.16;
+      const glow = sim.f.filter((f) => f.inv > 0 && enemy(e.by, f) && !e.hit.has(f)),
+        skip = new Set([...e.hit, ...glow]);
+      if (e.wait) {
+        if (--e.wait) return;
+        const o = nearest(e.by, e.x, e.y, skip);
+        if (!o) {
+          e.wait = 1; // everyone left is glowing: hang there until one of them isn't
+          return !glow.length || e.t > 200;
+        }
+        aim(e, o);
+        e.t = 0;
       }
+      for (const o of sim.boss ? [...sim.f, sim.boss] : sim.f) {
+        const dx = o.x - e.x,
+          dy = o.y - 24 - e.y,
+          d = (dx * e.vx + dy * e.vy) / KISS.speed; // how far ahead of it they are
+        if (d < 0) skip.add(o);
+        if (d < -24 && Math.hypot(dx, dy) < KISS.near) e.hit.add(o);
+      }
+      const o = nearest(e.by, e.x, e.y, skip);
+      if (o) aim(e, o, KISS.turn);
       e.x += e.vx;
       e.y += e.vy;
-      if (
-        area(e, e.x - 11, e.x + 11, e.y - 9, e.y + 9, {
-          dmg: 25 - e.n * 4,
-          kb: 6,
-          up: 0.8,
-          heavy: true,
-          dir: Math.sign(e.vx) || 1,
-        })
-      ) {
+      const can = new Set([...e.hit, ...glow]);
+      const n = area(
+        e,
+        e.x - 13,
+        e.x + 13,
+        e.y - 9,
+        e.y + 9,
+        { dmg: KISS.dmg - e.n * 4, kb: KISS.kb, up: 0.8, heavy: true, dir: Math.sign(e.vx) || 1 },
+        can,
+      );
+      for (const q of can) if (!glow.includes(q)) e.hit.add(q);
+      if (n) {
         boom('smooch', e.x, e.y);
         if (++e.n >= 3) return true;
+        e.wait = KISS.wait;
       }
-      return e.t > 190 || !o;
+      return e.t > KISS.life || e.x < -20 || e.x > W + 20 || e.y < -20 || e.y > H + 20;
     },
   };
   return (surf) => {
