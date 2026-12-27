@@ -2,6 +2,7 @@
 import { pose, keys, sprite } from './rig.js';
 import { R, art, big, disc, hash, line, outlined, rot, text } from './gfx.js';
 import { byId } from '../core/roster.js';
+import { FIG } from '../core/specials.js';
 const P = pose,
   W = 640,
   H = 360;
@@ -205,6 +206,17 @@ const fig = () =>
       }
     }),
   );
+// the same tree a moment later: no leaves, no fruit, no harm
+const bare = () =>
+  m('bare', () =>
+    art(58, 92, (g) => {
+      for (let i = 0; i < 60; i++) R(g, '#6a6470', 27 + i * 0.03 + Math.sin(i * 0.16) * 3, 90 - i, 5 - i * 0.05, 1);
+      line(g, '#6a6470', 30, 52, 48, 32, 2);
+      line(g, '#6a6470', 28, 58, 10, 40, 2);
+      line(g, '#6a6470', 29, 34, 22, 16, 2);
+      line(g, '#6a6470', 29, 34, 38, 18, 1);
+    }),
+  );
 const lips = (open) =>
   m('lips' + open, () =>
     outlined(34, 24, (g) => {
@@ -230,7 +242,8 @@ const coin = (g, x, y, i) => {
   R(g, '#fff', x - w / 2, y - 3, 1, 4);
 };
 export function* specialSprites() {
-  for (const f of [fig, () => eagle(0), () => eagle(1), () => grub(0), () => grub(1), () => lips(0), () => lips(1)]) yield f();
+  for (const f of [fig, bare, () => eagle(0), () => eagle(1), () => grub(0), () => grub(1), () => lips(0), () => lips(1)])
+    yield f();
 }
 // ---------- things in the world
 const flip = (g, c, x, y, d, ox, oy) => {
@@ -338,12 +351,29 @@ const DRAW = {
     const s = grub(e.i);
     rot(g, s, 'grub' + (e.i & 1), s.width / 2, s.height / 2, e.x, e.y, e.t * 0.35, e.vx < 0);
   },
-  tree(g, e) {
-    if (e.wait > 0) return;
-    const u = e.t < 6 ? e.t / 5 : e.t > 46 ? Math.max(0, (58 - e.t) / 12) : 1 + 0.1 * Math.max(0, 1 - (e.t - 6) / 6),
-      s = fig(),
-      h = Math.round(s.height * u);
-    if (h > 0) g.drawImage(s, 0, 0, s.width, s.height, Math.round(e.x - s.width / 2), Math.round(e.y - h + 2), s.width, h);
+  tree(g, e, c) {
+    const x = Math.round(e.x),
+      y = Math.round(e.y);
+    if (e.wait > 0) {
+      // a shoot in a crack: this is where one is coming
+      const h = 6 + (e.wait < 8 ? 8 - e.wait : 0),
+        w = c & 2 ? 1 : 0;
+      R(g, '#2a1408', x - 13, y - 1, 26, 3);
+      R(g, '#96e06a', x - 9, y - 1, 18, 1);
+      R(g, '#12080f', x - 2 + w, y - h - 1, 4, h + 1);
+      R(g, '#96e06a', x - 1 + w, y - h, 2, h);
+      R(g, '#3fa03c', x - 5 + w, y - h, 4, 2);
+      R(g, '#3fa03c', x + 1 + w, y - h - 2, 4, 2);
+      return;
+    }
+    const live = e.t <= FIG.live,
+      s = live ? fig() : bare(),
+      w = Math.round(s.width * e.z),
+      h = Math.round(s.height * FIG.tall(e.t) * e.z);
+    g.save();
+    if (!live) g.globalAlpha = Math.max(0, 0.6 * (1 - (e.t - FIG.live) / (FIG.gone - FIG.live)));
+    if (h > 0) g.drawImage(s, 0, 0, s.width, s.height, Math.round(e.x - w / 2), y - h + 2, w, h);
+    g.restore();
   },
   doubt(g, e, c) {
     for (let i = 0; i < 3; i++)
