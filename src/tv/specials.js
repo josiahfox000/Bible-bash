@@ -2,6 +2,7 @@
 import { pose, keys, sprite } from './rig.js';
 import { R, art, big, disc, hash, line, outlined, rot, text } from './gfx.js';
 import { byId } from '../core/roster.js';
+import { FLOOD } from '../core/specials.js';
 const P = pose,
   W = 640,
   H = 360;
@@ -281,6 +282,19 @@ const DRAW = {
       R(g, '#2f7fd8', x, y, 2, 7);
       R(g, '#8fdcff', x, y, 2, 3);
       R(g, '#fff', x, y - 1, 2, hash((x >> 3) + (c >> 4)) > 0.55 ? 2 : 1);
+    }
+    // breath left: bubbles beside the head that pop one by one, then blink red while it hurts
+    for (const [o, a] of e.air) {
+      if (!a.under || o.st !== 'play') continue;
+      const x = Math.round(o.x) + 13,
+        full = Math.ceil((a.left / FLOOD.air) * 4);
+      for (let i = 0; i < 4; i++) {
+        const y = Math.round(o.y) - 18 - i * 7,
+          red = a.left <= 0 && (c >> 3) & 1;
+        R(g, '#12080f', x - 1, y - 1, 7, 7);
+        R(g, i < full ? '#bfeaff' : red ? '#ff3a2a' : '#1f4a80', x, y, 5, 5);
+        if (i < full) R(g, '#fff', x + 1, y + 1, 2, 2);
+      }
     }
     // ripples spreading from his feet
     const f = e.by;

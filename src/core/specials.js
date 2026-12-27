@@ -19,8 +19,9 @@ export const SPECIALS = {
   judas: { name: 'BETRAYED WITH A KISS!', dur: 40 },
 };
 // Peter's flood: how long it rises, stays and drains, where the surface stops, and what it costs to be under it.
-// Standing on the floor from start to finish takes about 80 of 100 health; a high platform goes under later.
-export const FLOOD = { rise: 60, hold: 190, drain: 60, top: 92, every: 15, dmg: 4.6 };
+// Everyone has `air` steps of breath before it hurts. Getting your head out gives `gasp` more, `gasps` times; after that
+// your arms are tired and you stay under. The water's pull is shared out: `dmg` each time for one person, less each for a crowd.
+export const FLOOD = { rise: 60, hold: 190, drain: 60, top: 92, every: 15, dmg: 3.2, share: 0.4, air: 60, gasp: 40, gasps: 2 };
 export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS }) {
   const fx = (sim.fx = []); // everything a special has put into the world
   let lastCast = -999;
@@ -87,7 +88,7 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
   const CAST = {
     peter(f, t) {
       if (t === 10) {
-        add('flood', f, { y: H + 6 });
+        add('flood', f, { y: H + 6, n: 1, air: new Map() });
         boom('flood', f.x, floorY);
       }
     },
@@ -251,22 +252,36 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
         f.x = Math.max(20, Math.min(W - 20, f.x));
         if (out > 0) f.x += Math.max(0, Math.min(5, L() + 20 - f.x)) - Math.max(0, Math.min(5, f.x - Rt() + 20));
       }
-      for (const o of [...sim.f]) {
-        if (!enemy(f, o) || o.y - 20 < e.y) continue;
-        // swimming: slow, floaty, a fresh stroke every so often, and no way up to the air
+      for (const o of e.air.keys()) if (!playing(o)) e.air.delete(o); // back from heaven with fresh lungs
+      const wet = sim.f.filter((o) => enemy(f, o) && o.y - 20 >= e.y);
+      e.n = Math.max(e.n, wet.filter((o) => o.inv <= 0).length); // the most at once, so it never gets worse as people drown
+      for (const o of wet) {
+        // swimming: slow, floaty, and a fresh stroke every so often
         o.vx *= 0.94;
         o.vy = Math.min(1.7, o.vy * 0.97 - (o.ground ? 0 : 0.19));
         if (e.t % 22 === 0) o.jumps = Math.min(o.jumps, 1);
-        if (o.y < e.y + 46) {
-          o.y = Math.min(o.y + 4, e.y + 46);
+        let a = e.air.get(o);
+        if (!a) e.air.set(o, (a = { left: FLOOD.air, gasps: FLOOD.gasps, under: false }));
+        // head and shoulders come out for a gasp (and Peter can reach them there); too tired, and it stays under
+        const cap = e.y + (a.gasps || !a.under ? 28 : 46);
+        if (o.y < cap) {
+          o.y = Math.min(o.y + 4, cap);
           o.vy = Math.max(0, o.vy);
         }
-        if (e.t % FLOOD.every || o.inv > 0 || o.y - 34 < e.y) continue;
-        o.hp = Math.max(0, o.hp - FLOOD.dmg);
+        const under = o.y - 34 >= e.y;
+        if (!under && a.under) {
+          a.gasps--;
+          a.left = Math.min(FLOOD.air, Math.max(0, a.left) + FLOOD.gasp);
+          boom('gasp', o.x, e.y);
+        }
+        a.under = under;
+        if (!under || o.inv > 0 || a.left-- > 0 || -(a.left + 1) % FLOOD.every) continue;
+        const d = FLOOD.dmg / e.n ** FLOOD.share;
+        o.hp = Math.max(0, o.hp - d);
         o.flash = 4;
         o.last = { pid: f.pid, at: sim.clock, sp: true };
-        f.dealt += FLOOD.dmg;
-        sim.tally?.(f, o, FLOOD.dmg);
+        f.dealt += d;
+        sim.tally?.(f, o, d);
         boom('drown', o.x, o.y - 38);
         if (o.hp <= 0) lose(o, 'hp');
       }

@@ -134,13 +134,13 @@ test('the announcer has a line for every special', () => {
   for (const id of IDS) assert.ok(existsSync(new URL(`../../web/audio/v_sp_${id}.mp3`, import.meta.url)), id);
 });
 
-test("Peter's flood: he walks on top, everyone else is under it, full health just survives and hurt people drown", () => {
+test("Peter's flood: he walks on top, everyone else is under it, full health survives and hurt people drown", () => {
   for (const { id: map } of MAPS) {
     const s = mk(['peter', 'john', 'andrew', 'james'], { map });
     s.step({});
     const [p, full, hurt, fresh] = s.f;
     s.f.forEach((f, i) => Object.assign(f, { x: [320, 150, 480, 230][i], inv: 0 }));
-    hurt.hp = 45;
+    hurt.hp = 20;
     hurt.stocks = 1;
     fresh.inv = 1e9;
     p.sp = 1;
@@ -157,14 +157,14 @@ test("Peter's flood: he walks on top, everyone else is under it, full health jus
         on++;
         assert.ok(Math.abs(p.y - e.y) < 1.5 && p.ground, `${map} on the surface`);
         assert.ok(['idle', 'run'].includes(p.act), p.act);
-        assert.ok(full.y - 34 > e.y, `${map} john stays under`);
+        assert.ok(full.y > e.y + 20, `${map} john never gets on top`);
       }
     }
     assert.ok(on > 150 && p.x > x0 + 50, `${map} he walked`);
     assert.equal(p.hp, 100);
     assert.equal(p.stocks, 3);
     assert.equal(p.water, null);
-    assert.ok(full.stocks === 3 && full.hp > 5 && full.hp < 45, `${map} ${full.hp}`);
+    assert.ok(full.stocks === 3 && full.hp > 55 && full.hp < 95, `${map} ${full.hp}`);
     assert.equal(hurt.st, 'out');
     assert.equal(p.kos, 1);
     assert.equal(fresh.hp, 100, 'just back from heaven');
