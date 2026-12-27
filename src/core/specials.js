@@ -25,6 +25,8 @@ export const FLOOD = { rise: 60, hold: 190, drain: 60, top: 92, every: 15, dmg: 
 // Judas's kiss: how sharply it can turn (radians a step), how many steps it flies (afresh after each kiss), how close it must
 // pass to give up on someone, and the pause after a kiss.
 export const KISS = { speed: 4.6, turn: 0.025, life: 120, near: 130, wait: 16, dmg: 28, kb: 4 };
+// Thomas's question marks: what a touch does, how much of it is left the next time, and the steps one pass covers
+export const DOUBT = { dmg: 6.5, kb: 2.4, up: 0.8, fade: 0.87, gap: 10 };
 export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS }) {
   const fx = (sim.fx = []); // everything a special has put into the world
   let lastCast = -999;
@@ -154,7 +156,7 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       f.hp = Math.min(f.max, f.hp + Math.min(40, got * 8));
     },
     thomas(f, t) {
-      if (t === 14) add('doubt', f, { x: f.x, y: f.y - 24, a: 0, cd: new Map(), r: 0 });
+      if (t === 14) add('doubt', f, { x: f.x, y: f.y - 24, a: 0, cd: new Map(), n: new Map(), safe: new Set(), r: 0 });
     },
     less(f, t) {
       if (t >= 14 && t < 38 && t % 4 === 2) {
@@ -247,6 +249,46 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
     f.sp = Math.min(1, f.sp + v);
     if (f.sp >= 1) emit('charged', { pid: f.pid, id: f.id, x: f.x, y: f.y });
   };
+
+  // One question mark. The marks go by 18 steps apart and every pass has to count, so a hit only covers the few steps
+  // that same pass takes. Each touch costs the same person a little less than the last.
+  function doubtMark(e, i) {
+    const by = e.by,
+      x = e.x + Math.cos(e.a + i * 2.094) * e.r,
+      y = e.y + Math.sin(e.a + i * 2.094) * e.r * 0.62,
+      { dmg, kb, up, fade, gap } = DOUBT,
+      // the shape of the drawn mark: a wide bowl (plus a few px, for the sleeves and elbows that stick out of the
+      // 16 px body box) over a narrow stem
+      boxes = [
+        [x - 19, x + 18, y - 12, y + 3],
+        [x - 10, x + 9, y + 3, y + 17],
+      ];
+    for (const o of [...sim.f]) {
+      if (o === by || (sim.team && !o.foe === !by.foe) || e.t - e.cd.get(o) < gap) continue;
+      if (!boxes.some(([x0, x1, y0, y1]) => x1 > o.x - 8 && x0 < o.x + 8 && y1 > o.y - 42 && y0 < o.y)) continue;
+      const n = e.n.get(o) || 0;
+      if (o.st === 'descend' || (playing(o) && o.inv > 0)) {
+        // just back from heaven and can't be hurt yet: the mark glances off, and says so
+        boom('glance', (x + o.x) / 2, Math.max(o.y - 40, Math.min(o.y - 4, y)), { first: !e.safe.has(o) });
+        e.safe.add(o);
+      } else if (!playing(o)) continue;
+      else if (
+        hit(o, { kind: 'special', dmg: dmg * fade ** n, kb, up, dir: Math.sign(o.x - e.x) || by.face, srcX: e.x, by, sp: true })
+      )
+        e.n.set(o, n + 1);
+      e.cd.set(o, e.t);
+    }
+    // Goliath, lions and everything that breaks
+    const once = new Set(sim.f);
+    for (const [q, t] of e.cd) if (e.t - t < gap) once.add(q);
+    const was = new Set(once);
+    for (const [x0, x1, y0, y1] of boxes) area(e, x0, x1, y0, y1, { dmg: dmg * fade ** (e.n.get(sim.boss) || 0) }, once);
+    for (const q of once)
+      if (!was.has(q)) {
+        e.cd.set(q, e.t);
+        e.n.set(q, (e.n.get(q) || 0) + 1);
+      }
+  }
 
   // ---------- things in flight. Return true when finished.
   const STEP = {
@@ -419,16 +461,12 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       if (!playing(f)) return true;
       e.x = f.x;
       e.y = f.y - 24;
-      e.a += 0.115;
-      e.r = Math.min(62, e.t * 2.2) + Math.max(0, e.t - 150) * 6;
-      for (let i = 0; i < 3; i++) {
-        const x = e.x + Math.cos(e.a + i * 2.094) * e.r,
-          y = e.y + Math.sin(e.a + i * 2.094) * e.r * 0.62;
-        const once = new Set();
-        for (const [o, t] of e.cd) if (e.t - t < 34) once.add(o);
-        const was = new Set(once);
-        area(e, x - 12, x + 12, y - 12, y + 12, { dmg: 13, kb: 4.8, up: 0.8, srcX: e.x }, once);
-        for (const o of once) if (!was.has(o)) e.cd.set(o, e.t);
+      // Flying apart they cover up to 30 px a step, so that part is walked in halves.
+      const n = e.t > 150 ? 2 : 1;
+      for (let j = 0; j < n; j++) {
+        e.a += 0.115 / n;
+        e.r = Math.min(62, e.t * 2.2) + Math.max(0, e.t - 150 - (n - 1 - j) / n) * 6;
+        for (let i = 0; i < 3; i++) doubtMark(e, i);
       }
       return e.t > 184;
     },
