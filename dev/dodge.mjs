@@ -9,6 +9,8 @@ import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 const src = pathToFileURL(resolve(process.env.SRC || new URL('../src', import.meta.url).pathname) + '/').href;
 const { createSim } = await import(src + 'core/sim.js');
+const { KISS } = await import(src + 'core/specials.js');
+if (process.env.KISS) Object.assign(KISS, JSON.parse(process.env.KISS)); // try other numbers without editing the game
 const { IDS } = await import(src + 'core/roster.js');
 const [who = 'all', tries = 2] = process.argv.slice(2);
 const ids = who === 'all' ? IDS : who.split(',');
@@ -44,6 +46,17 @@ const WAYS = {
     return me.y > s.floor[0].y - 6 ? { x: away(s, me, by) } : { x: 0, d: 1 };
   },
   climb: (s, me, by, c) => climb(s, me, c, true),
+  // keeps an eye on whatever is flying at them and double jumps over it as it arrives, a bit early or late each time
+  watch: (s, me, by, c) => {
+    const k = s.fx.find((e) => e.k === 'kiss');
+    if (!k) return { x: 0 };
+    c.lead ??= 11 + (((me.x * 7 + by.x * 13) % 14) | 0);
+    const n = (Math.abs(k.x - me.x) - 21) / Math.max(1, Math.abs(k.vx));
+    if (c.go === undefined && n <= c.lead && !k.wait) c.go = 0;
+    if (c.go === undefined) return { x: 0 };
+    c.go++;
+    return { x: inside(s, me, Math.sign(k.x - me.x) || 1), j: c.go === 1 || (c.go > 12 && me.jumps < 2 && !me.ground) };
+  },
   behind: (s, me, by, c) => {
     c.side ??= -by.face; // past him, jumping over, and on out the other side
     const past = (me.x - by.x) * c.side;
@@ -201,6 +214,7 @@ if (process.argv[1].endsWith('dodge.mjs')) {
       const far = (t) => Object.entries(t.d).map(([k, q]) => `${k}: ${pc(q[1], q[0])}% ${(q[2] / q[0]).toFixed(0)}`).join('  '); // prettier-ignore
       console.log('    standing at ' + far(still));
       console.log('    mashing from ' + far(mash));
+      console.log('    watching at ' + far(E.find((q) => q[0] === 'watch')[1]));
     }
   }
 }

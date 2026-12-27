@@ -25,7 +25,7 @@ export const SPECIALS = {
 export const FLOOD = { rise: 60, hold: 190, drain: 60, top: 92, every: 15, dmg: 3.2, share: 0.4, air: 60, gasp: 40, gasps: 2 };
 // Judas's kiss: how sharply it can turn (radians a step), how many steps it flies (afresh after each kiss), how close it must
 // pass to give up on someone, and the pause after a kiss.
-export const KISS = { speed: 4.6, turn: 0.025, life: 120, near: 130, wait: 16, dmg: 28, kb: 4 };
+export const KISS = { speed: 4.6, turn: 0.012, life: 120, near: 130, wait: 16, dmg: 28, kb: 4 };
 // Thomas's question marks: what a touch does, how much of it is left the next time, and the steps one pass covers
 export const DOUBT = { dmg: 6.5, kb: 2.4, up: 0.8, fade: 0.87, gap: 10 };
 // Bartholomew's fig trees: how long one is in leaf (and hurts), when the withered trunk is gone, and how tall it stands
