@@ -2,6 +2,7 @@
 import { pose, keys, sprite } from './rig.js';
 import { R, art, big, disc, hash, line, outlined, rot, text } from './gfx.js';
 import { byId } from '../core/roster.js';
+import { BILL } from '../core/specials.js';
 const P = pose,
   W = 640,
   H = 360;
@@ -232,6 +233,14 @@ const coin = (g, x, y, i) => {
 export function* specialSprites() {
   for (const f of [fig, () => eagle(0), () => eagle(1), () => grub(0), () => grub(1), () => lips(0), () => lips(1)]) yield f();
 }
+// a tax stamp: y is the top of the red part, r half its width
+const stamp = (g, x, y, r) => {
+  R(g, '#12080f', x - r, y - 1, r * 2, 13);
+  R(g, '#c02030', x - r + 1, y, r * 2 - 2, 11);
+  text(g, 'TAX', x, y + 2, '#fff', 0.5, null);
+  R(g, '#12080f', x - 4, y - 14, 8, 13);
+  R(g, '#6a4420', x - 3, y - 13, 6, 13);
+};
 // ---------- things in the world
 const flip = (g, c, x, y, d, ox, oy) => {
   g.save();
@@ -357,6 +366,13 @@ const DRAW = {
         g.restore();
       }
   },
+  // the same stamp Matthew holds, over (and then on) everyone who owes; it shakes just before it drops
+  bill(g, e, c) {
+    const drop = e.at && e.t >= e.at + BILL.hang,
+      x = e.x + (e.at && !drop ? (c & 2) - 1 : 0);
+    if (drop) for (const d of [-11, 0, 11]) R(g, '#fff', x + d, e.y - 44, 1, 16);
+    stamp(g, x, e.y - 12, BILL.r);
+  },
   mini(g, e, c) {
     const f = sprite('less', 'mi' + ((c >> 1) & 3), () => {
       const k = (c >> 1) & 3,
@@ -435,10 +451,7 @@ export function drawSpecials(g, sim, c) {
     if (f.id === 'matthew' && f.t < 26) {
       // the stamp comes down
       const y = f.t < 16 ? f.y - 86 : f.y - 86 + (f.t - 16) * 8;
-      R(g, '#12080f', f.x + f.face * 22 - 13, y - 1, 26, 12);
-      R(g, '#c02030', f.x + f.face * 22 - 12, y, 24, 10);
-      text(g, 'TAX', f.x + f.face * 22, y + 2, '#fff', 0.5, null);
-      R(g, '#6a4420', f.x + f.face * 22 - 3, y - 14, 6, 13);
+      stamp(g, f.x + f.face * 22, y, 13);
     }
   }
 }

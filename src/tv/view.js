@@ -174,6 +174,11 @@ export function createView({ quiet = false } = {}) {
       fx.push({ k: 'tax', x: e.x, y: e.y, tx: e.tx, ty: e.ty, t: 0 });
       pop('TAXED', e.x, e.y - 26, '#ff5a5a', 55);
     },
+    stamped(e) {
+      snd('slab', 0.35);
+      burst(e.x, e.y - 2, 10, ['#c02030', ...DUST], 3, { up: 1 });
+      shake = Math.max(shake, 5);
+    },
     mini(e) {
       snd('jump', 0.7);
       burst(e.x, e.y, 5, ['#fff', '#ff8f6b'], 2);

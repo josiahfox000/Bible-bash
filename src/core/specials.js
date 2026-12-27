@@ -20,6 +20,11 @@ export const SPECIALS = {
 // Peter's flood: how long it rises, stays and drains, where the surface stops, and what it costs to be under it.
 // Standing on the floor from start to finish takes about 80 of 100 health; a high platform goes under later.
 export const FLOOD = { rise: 60, hold: 190, drain: 60, top: 92, every: 15, dmg: 4.6 };
+// Matthew's stamps: each follows a head until `lock`, shakes over that spot for `hang` steps (time to run out from
+// under it), then drops straight down. r: half its width. Costs `each`, plus `split` shared between everyone billed.
+export const BILL = { lock: 18, hang: 7, fall: 7, r: 15, h: 26, each: 14, split: 15, heal: 6 };
+// James the Less's helpers: each one bites a person once, and is spent after `bites` different people
+export const MINI = { dmg: 7, bites: 3 };
 export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS }) {
   const fx = (sim.fx = []); // everything a special has put into the world
   const floorY = sim.floor[0].y,
@@ -117,25 +122,14 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
         for (const d of [-1, 1]) add('tree', f, { x: f.x + d * i * 42, y: f.y, wait: i * 5, i, hit: once });
     },
     matthew(f, t) {
-      if (t !== 24) return;
-      let got = 0;
-      boom('stamp', f.x, f.y);
-      for (const o of [...sim.f])
-        if (enemy(f, o)) {
-          const { x, y } = o;
-          if (
-            hit(o, { dmg: 13, kb: 2.2, dir: Math.sign(f.x - o.x) || 1, up: 1.2, by: f, srcX: o.x, kind: 'special', sp: true })
-          ) {
-            got++;
-            boom('tax', x, y - 24, { tx: f.x, ty: f.y - 30 });
-          }
-        }
-      const b = sim.boss;
-      if (b && sim.hurtBoss(38, f, Math.sign(b.x - f.x) || 1, b.y - 60, true)) {
-        got += 3;
-        boom('tax', b.x, b.y - 60, { tx: f.x, ty: f.y - 30 });
-      }
-      f.hp = Math.min(f.max, f.hp + Math.min(40, got * 8));
+      if (t === 24) boom('stamp', f.x, f.y);
+      if (t !== 1) return;
+      // one stamp over every head, and one bill split between everybody
+      const due = sim.f.filter((o) => enemy(f, o)),
+        b = sim.boss,
+        once = new Set();
+      if (b && b.st !== 'dying' && b.st !== 'drop') due.push(b);
+      for (const o of due) add('bill', f, { o, x: o.x, y: o.y - 78, dmg: BILL.each + BILL.split / due.length, hit: once });
     },
     thomas(f, t) {
       if (t === 14) add('doubt', f, { x: f.x, y: f.y - 24, a: 0, cd: new Map(), r: 0 });
@@ -388,8 +382,44 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       }
       return e.t > 184;
     },
+    bill(e, surf) {
+      const { o } = e,
+        f = e.by,
+        boss = o === sim.boss;
+      if (!e.at) {
+        // following them. Nobody is let off for being fresh out of heaven: it waits until that wears off
+        if (!(boss || playing(o)) || e.t > 200) return true;
+        e.x = o.x;
+        e.y = o.y - (boss ? 150 : 78);
+        if (e.t < BILL.lock || o.inv > BILL.hang) return false;
+        e.at = e.t;
+        e.to = Math.min(400, ...surf.filter((s) => e.x > s.x && e.x < s.x + s.w && s.y >= o.y - 2).map((s) => s.y));
+      }
+      if (e.t < e.at + BILL.hang) return false;
+      e.y = Math.min(e.to, e.y + BILL.fall);
+      const was = new Map(sim.f.map((q) => [q, q.hp])),
+        b = sim.boss,
+        bhp = b?.hp,
+        safe = sim.f.filter((q) => q.inv > 0 && !e.hit.has(q)); // passing through them doesn't settle their own bill
+      let got = 0;
+      area(e, e.x - BILL.r, e.x + BILL.r, e.y - BILL.h, e.y, { dmg: e.dmg, kb: 4.6, up: 1.2, srcX: e.x });
+      for (const q of safe) e.hit.delete(q);
+      for (const [q, hp] of was)
+        if (q.hp < hp) {
+          got++;
+          boom('tax', q.x, q.y - 24, { tx: f.x, ty: f.y - 30 });
+        }
+      if (b && b.hp < bhp) {
+        got += 3;
+        boom('tax', b.x, b.y - 60, { tx: f.x, ty: f.y - 30 });
+      }
+      if (got && playing(f)) f.hp = Math.min(f.max, f.hp + got * BILL.heal);
+      if (e.y < e.to) return false;
+      if (e.to < 400) boom('stamped', e.x, e.to);
+      return true;
+    },
     mini(e, surf) {
-      const o = nearest(e.by, e.x, e.y);
+      const o = nearest(e.by, e.x, e.y, e.hit); // whoever this one has not bitten yet
       if (e.cool) e.cool--;
       if (o && e.t % 6 === 0 && Math.abs(o.x - e.x) > 8) e.d = Math.sign(o.x - e.x);
       const oy = e.y;
@@ -403,12 +433,17 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
         e.vy = 0;
         if (o && o.y < e.y - 24 && e.t % 20 === 0) e.vy = -6;
       }
-      if (!e.cool && area(e, e.x - 9, e.x + 9, e.y - 22, e.y, { dmg: 8, kb: 3.5, up: 0.9, dir: e.d }, new Set())) {
+      // someone just back from heaven is left alone until they can be bitten
+      const once = new Set([...e.hit, ...sim.f.filter((q) => q.inv > 0)]),
+        was = new Set(once);
+      if (area(e, e.x - 9, e.x + 9, e.y - 22, e.y, { dmg: MINI.dmg, kb: 3.5, up: 0.9, dir: e.d }, once)) {
         e.cool = 26;
         e.vx = -e.d * 3;
         e.vy = -3;
-        if (++e.hits >= 3) e.t = 999;
+        e.hits++;
       }
+      for (const q of once) if (!was.has(q)) e.hit.add(q);
+      if (e.hits >= MINI.bites || (e.hits && !nearest(e.by, e.x, e.y, e.hit))) e.t = 999;
       if (e.t > 210 || e.y > 380) {
         if (e.y < 360) boom('poof', e.x, e.y - 10);
         return true;
