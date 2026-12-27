@@ -27,6 +27,13 @@ export const FLOOD = { rise: 60, hold: 190, drain: 60, top: 92, every: 15, dmg: 
 export const KISS = { speed: 4.6, turn: 0.025, life: 120, near: 130, wait: 16, dmg: 28, kb: 4 };
 // Thomas's question marks: what a touch does, how much of it is left the next time, and the steps one pass covers
 export const DOUBT = { dmg: 6.5, kb: 2.4, up: 0.8, fade: 0.87, gap: 10 };
+// Bartholomew's fig trees: how long one is in leaf (and hurts), when the withered trunk is gone, and how tall it stands
+export const FIG = {
+  live: 18,
+  size: [1.1, 1, 0.75, 0.55], // from him outward: smaller, and they hit less hard
+  gone: 34,
+  tall: (t) => (t < 6 ? t / 5 : 1 + 0.1 * Math.max(0, 1 - (t - 6) / 6)),
+};
 export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS }) {
   const fx = (sim.fx = []); // everything a special has put into the world
   let lastCast = -999;
@@ -87,6 +94,11 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
     }
     return n;
   }
+  // the first floor or platform under a point
+  const ground = (x, y) =>
+    [...sim.floor, ...sim.plats]
+      .filter((q) => !q.gone && x >= q.x && x <= q.x + q.w && q.y >= y)
+      .reduce((a, q) => (a && a.y <= q.y ? a : q), null);
   const boom = (k, x, y, o = {}) => emit('spfx', { k, x, y, ...o });
 
   const aim = (e, o, turn = 9) => {
@@ -129,10 +141,16 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       }
     },
     bart(f, t) {
-      if (t !== 18) return;
+      if (t !== 6) return;
+      // shoots come up first, each on the ground under it: no ground, no tree
       const once = new Set();
-      for (let i = 1; i <= 5; i++)
-        for (const d of [-1, 1]) add('tree', f, { x: f.x + d * i * 42, y: f.y, wait: i * 5, i, hit: once });
+      for (let i = 0; i < FIG.size.length; i++)
+        for (const d of [-1, 1]) {
+          const x = f.x + d * (26 + i * 42),
+            on = ground(x, Math.min(f.y, floorY) - 12);
+          if (on)
+            add('tree', f, { x, y: on.y, on, dx: x - on.x, wait: 24 + i * 5, d, z: FIG.size[i], hit: once, blocked: new Set() });
+        }
     },
     matthew(f, t) {
       if (t !== 24) return;
@@ -447,14 +465,40 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       return e.y > floorY + 60 || e.x < -20 || e.x > W + 20 || e.t > 90 || e.hit.size > 0;
     },
     tree(e) {
+      // it stands on a floor that can tilt, sail or drop away
+      const there = (q) => !q.gone && (sim.floor.includes(q) || sim.plats.includes(q));
+      if (!there(e.on)) {
+        const on = ground(e.x, e.y - 12);
+        if (!on || on.y > e.y + 12) return true;
+        e.on = on;
+        e.dx = e.x - on.x;
+      }
+      e.x = e.on.x + e.dx;
+      e.y = e.on.y;
       if (e.wait > 0) {
         e.wait--;
         e.t = 0;
-        return e.x < L() - 4 || e.x > Rt() + 4;
+        return false;
       }
       if (e.t === 1) boom('sprout', e.x, e.y);
-      if (e.t < 9) area(e, e.x - 20, e.x + 20, e.y - 76, e.y + 4, { dmg: 28, kb: 5.8, up: 1.5, heavy: true });
-      return e.t > 58;
+      if (e.t <= FIG.live) {
+        // the crown, the side branches and the trunk, as big as they are drawn
+        const z = e.z,
+          k = FIG.tall(e.t) * z,
+          o = { dmg: 30 * z, kb: 5 * z, up: 1.5, heavy: true, dir: e.d, srcX: e.x },
+          once = new Set([...e.hit, ...e.blocked]),
+          was = new Map(sim.f.map((q) => [q, q.inv > 0 ? 'safe' : q.shield]));
+        area(e, e.x - 15 * z, e.x + 15 * z, e.y - 88 * k, e.y - 46 * k, o, once);
+        area(e, e.x - 27 * z, e.x + 27 * z, e.y - 72 * k, e.y - Math.min(48 * k, 40), o, once); // low enough for a head just under the leaves
+        area(e, e.x - 6 * z, e.x + 6 * z, e.y - 46 * k, e.y, o, once);
+        // one tree each. But one that went through somebody, or met their shield, doesn't count: the next can still have them
+        for (const q of once)
+          if (was.get(q) === 'safe') continue;
+          else if (was.get(q) > q.shield && q.st === 'play') e.blocked.add(q);
+          else if (!e.blocked.has(q)) e.hit.add(q);
+      }
+      if (e.t === FIG.live + 1) boom('wither', e.x, e.y);
+      return e.t > FIG.gone;
     },
     doubt(e) {
       const f = e.by;

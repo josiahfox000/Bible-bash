@@ -177,6 +177,9 @@ export function createView({ quiet = false } = {}) {
       burst(e.x, e.y - 2, 14, ['#3fa03c', '#96e06a', ...DUST], 4, { up: 2 });
       shake = Math.max(shake, 5);
     },
+    wither(e) {
+      burst(e.x, e.y - 60, 8, ['#3fa03c', '#96e06a', '#1d5a26'], 2);
+    },
     stamp(e) {
       snd('slab', 0.8);
       snd('tables', 0.7);
