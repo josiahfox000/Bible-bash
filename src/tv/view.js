@@ -178,6 +178,11 @@ export function createView({ quiet = false } = {}) {
       snd('jump', 0.7);
       burst(e.x, e.y, 5, ['#fff', '#ff8f6b'], 2);
     },
+    glance(e) {
+      snd('block', 0.45);
+      burst(e.x, e.y, 7, ['#fff', '#fff6b0', '#ffe14a'], 3, { life: 12 });
+      if (e.first) pop('NO DOUBT', e.x, e.y - 30, '#fff6b0', 40);
+    },
     whirl() {
       snd('whirl', 1);
     },
