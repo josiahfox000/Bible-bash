@@ -2,6 +2,7 @@
 import { pose, keys, sprite } from './rig.js';
 import { R, art, big, disc, hash, line, outlined, rot, text } from './gfx.js';
 import { byId } from '../core/roster.js';
+import { EAGLE } from '../core/specials.js';
 const P = pose,
   W = 640,
   H = 360;
@@ -134,7 +135,7 @@ const eagle = (up) =>
             a = up ? -1.25 - u * 1.25 + lean : 1.05 + u * 1.3 + lean,
             len = (up ? 40 : 34) - Math.abs(u - 0.35) * 20;
           const tx = x + Math.cos(a) * len,
-            ty = 42 + Math.sin(a) * len;
+            ty = 42 + Math.sin(a) * len * 0.72; // swept wide, not tall: it has to match its damage box
           line(g, c1, x - u * 14, 42, tx, ty, 5);
           line(g, i & 1 ? c2 : c3, x - u * 14, 42, x + (tx - x) * 0.72, 42 + (ty - 42) * 0.72, 3);
         }
@@ -330,8 +331,30 @@ const DRAW = {
     g.restore();
   },
   eagle(g, e, c) {
-    const y = e.y - 6 + Math.sin(c * 0.3) * 3;
-    for (let i = 0; i < 6; i++) R(g, '#fff', e.x - e.d * (50 + hash(i + c) * 60), y - 24 + i * 9, 24, 1);
+    if (e.wait > 0) {
+      // the lane it is about to fly down: anyone above it is safe
+      const y0 = e.y + EAGLE.wings[2],
+        h = EAGLE.wings[3] - EAGLE.wings[2];
+      g.save();
+      g.globalAlpha = 0.16 + 0.1 * ((c >> 2) & 1);
+      R(g, '#fff', 0, y0, W, h);
+      g.globalAlpha = 0.8;
+      R(g, '#ff7ab8', 0, y0, W, 1);
+      R(g, '#ff7ab8', 0, y0 + h, W, 1);
+      g.globalAlpha = 1;
+      for (let i = 0; i < 3; i++) {
+        const x = (e.d > 0 ? 14 : W - 14) + e.d * (i * 16 + ((c >> 1) % 8));
+        for (const [col, o] of [
+          ['#12080f', 2],
+          ['#ffe14a', 0],
+        ])
+          for (let k = -9; k <= 9; k++) R(g, col, x - e.d * Math.abs(k) - 3 - o / 2, e.y - 3 + k - o / 2, 6 + o, 1 + o);
+      }
+      g.restore();
+      return;
+    }
+    const y = e.y + Math.sin(c * 0.3);
+    for (let i = 0; i < 6; i++) R(g, '#fff', e.x - e.d * (50 + hash(i + c) * 60), y - 20 + i * 7, 24, 1);
     flip(g, eagle((c >> 2) & 1), e.x, y, e.d, 62, 46);
   },
   food(g, e) {
