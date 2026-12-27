@@ -2,7 +2,7 @@
 import { pose, keys, sprite } from './rig.js';
 import { R, art, big, disc, hash, line, outlined, rot, text } from './gfx.js';
 import { byId } from '../core/roster.js';
-import { BILL, EAGLE, FIG, FLOOD, STORM } from '../core/specials.js';
+import { BILL, EAGLE, FIG, FLOOD, STORM, WHIRL, ZEAL, whirlW } from '../core/specials.js';
 const P = pose,
   W = 640,
   H = 360;
@@ -496,11 +496,20 @@ export function drawSpecials(g, sim, c) {
     if (f.act !== 'special' || f.st !== 'play') continue;
     if (f.id === 'thad' && f.t > 12 && f.t < 106) {
       const u = Math.min(1, (f.t - 12) / 14);
+      // dust streaming in along the ground, from as far off as he can drag people
+      for (let i = 0; i < 26; i++) {
+        const k = 1 - ((c * 0.022 + hash(i)) % 1),
+          x = f.x + (i & 1 ? 1 : -1) * (WHIRL.foot + k * (WHIRL.pull - WHIRL.foot));
+        g.save();
+        g.globalAlpha = 0.75 * u * (1.1 - k * 0.7);
+        R(g, i % 3 ? '#d8c8a8' : '#fff', x - 4, f.y - 3 - hash(i + 40) * 34 * (1 - k * 0.6), 5 + k * 7, 2);
+        g.restore();
+      }
       for (let i = 0; i < 22; i++) {
         const v = i / 22,
-          w = (10 + v * 40) * u,
+          w = whirlW(v) * u,
           x = f.x + Math.sin(c * 0.22 + v * 5) * 7 * v,
-          y = f.y - v * 104 * u,
+          y = f.y - v * WHIRL.h * u,
           a = c * 0.7 + i * 1.3;
         g.save();
         g.globalAlpha = 0.62;
@@ -515,6 +524,7 @@ export function drawSpecials(g, sim, c) {
       for (let i = 0; i < 12; i++) {
         const w = 6 + i * 6,
           h = 40 - i * 2.6;
+        if (w - 12 > Math.min(ZEAL.trail, f.run)) break; // no fire where he hasn't been: all of it burns
         g.save();
         g.globalAlpha = 0.85 - i * 0.06;
         disc(

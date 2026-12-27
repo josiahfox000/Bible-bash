@@ -211,7 +211,7 @@ export function createView({ quiet = false } = {}) {
     burst(e) {
       snd('swingbig', 1);
       snd('heavy', 1);
-      fx.push({ k: 'ring', x: e.x, y: e.y, t: 0, r: 90, col: '#fff' });
+      fx.push({ k: 'ring', x: e.x, y: e.y, t: 0, r: e.r, col: '#fff' });
       burst(e.x, e.y, 40, [...DUST, '#b8c8d8'], 7);
       shake = 13;
     },
