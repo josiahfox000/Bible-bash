@@ -34,6 +34,12 @@ export const FIG = {
   gone: 34,
   tall: (t) => (t < 6 ? t / 5 : 1 + 0.1 * Math.max(0, 1 - (t - 6) / 6)),
 };
+// Andrew's net: what being hauled over costs one person, how much less for each extra person (a full net swings slower), and
+// the least it can be.
+export const NET = { dmg: 30, share: 3, least: 22, kb: 6 };
+// James's storm: bolts in all, how often one person can be aimed at and be hurt, the warning before a bolt lands, the gap
+// between marks, when the last mark can appear, steps of running it aims ahead, and half the width of a bolt.
+export const STORM = { bolts: 6, aims: 4, each: 2, warn: 32, gap: 9, last: 150, lead: 6, r: 18, dmg: 18, kb: 4.6 };
 export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS }) {
   const fx = (sim.fx = []); // everything a special has put into the world
   let lastCast = -999;
@@ -121,7 +127,7 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       if (t === 16) add('net', f, { x: f.x, y: f.y, d: f.face, r: 0, got: [] });
     },
     james(f, t) {
-      if (t === 14) add('storm', f, { x: f.x, n: 0, seen: new Map() });
+      if (t === 14) add('storm', f, { x: f.x, n: 0, next: 0, seen: new Map(), took: new Map(), marks: [] });
     },
     john(f, t) {
       if (t === 12) add('eagle', f, { x: f.face > 0 ? -70 : W + 70, y: f.y - 32, d: f.face, pass: 0 });
@@ -389,34 +395,46 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
         o.act = 'hurt';
       };
       e.got = e.got.filter(playing);
-      if (e.t <= 20) {
-        e.r = e.t * 9.5;
-        const x = hx + e.d * e.r;
-        for (const o of sim.f)
+      e.r = e.t <= 20 ? e.t * 9.5 : Math.max(26, e.r - 8);
+      // whoever the net touches is in it, whether it is flying out or being dragged back; the height is the net's own mouth
+      if (e.t < 42)
+        for (const o of sim.f) {
+          const dx = (o.x - f.x) * e.d;
           if (
             enemy(f, o) &&
             o.inv <= 0 &&
             !o.chariot &&
             !e.got.includes(o) &&
-            (o.x - f.x) * e.d > -10 &&
-            (x - o.x) * e.d > -14 &&
-            Math.abs(o.y - f.y) < 62
+            dx > -10 &&
+            dx < 22 + e.r &&
+            o.y > f.y - 60 &&
+            o.y - 42 < f.y + 32
           )
             e.got.push(o);
-      } else e.r = Math.max(26, e.r - 8);
+        }
       if (e.t === 21) boom(e.got.length ? 'caught' : 'miss', hx + e.d * e.r, f.y - 20);
       e.got.forEach((o, i) =>
         hold(o, hx + e.d * Math.min(e.r, Math.max(26, Math.abs(o.x - hx))) + (i % 3) * 4 * e.d, f.y - 4 - (i % 4) * 7),
       );
       if (e.t < 46) return false;
-      // reeled in: one big haul overhead
+      // reeled in: one big haul overhead. The net is wrapped right round them, so a shield is no help (it lands from behind)
       boom('haul', hx + e.d * 26, f.y - 20);
       for (const o of e.got)
-        hit(o, { dmg: 28, kb: 6.6, up: 1, dir: e.d, by: f, srcX: f.x, kind: 'special', heavy: true, sp: true });
+        hit(o, {
+          dmg: Math.max(NET.least, NET.dmg - NET.share * (e.got.length - 1)),
+          kb: NET.kb,
+          up: 1,
+          dir: e.d,
+          by: f,
+          srcX: o.x - o.face,
+          kind: 'special',
+          heavy: true,
+          sp: true,
+        });
       area(
         e,
-        Math.min(hx, hx + e.d * 70),
-        Math.max(hx, hx + e.d * 70),
+        Math.min(hx, hx + e.d * 40),
+        Math.max(hx, hx + e.d * 40),
         f.y - 60,
         f.y,
         { dmg: 22, kb: 5, dir: e.d },
@@ -425,23 +443,34 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
       return true;
     },
     storm(e) {
-      // every bolt aims at whoever has been struck least; two each at most
-      if (e.n < 7 && e.t >= 16 && e.t % 9 === 0) {
-        const c = sim.f.filter((o) => enemy(e.by, o) && (e.seen.get(o) || 0) < 2);
+      // A mark and a shaft of light show each bolt STORM.warn steps early, and then it does not move: walk out of it.
+      // Next is whoever has been struck least, and nobody has two hanging over them at once.
+      if (e.t >= 16 && e.n < STORM.bolts && e.t < STORM.last && e.t >= e.next) {
+        const c = sim.f.filter((o) => enemy(e.by, o) && (e.seen.get(o) || 0) < STORM.aims && !e.marks.some((m) => m.o === o));
         c.sort((a, b) => (e.seen.get(a) || 0) - (e.seen.get(b) || 0) || Math.abs(a.x - e.x) - Math.abs(b.x - e.x));
         const o = c[0],
           b = sim.boss;
-        if (o) e.seen.set(o, (e.seen.get(o) || 0) + 1);
-        e.at = o ? o.x : b ? b.x : e.x + (e.n & 1 ? 1 : -1) * (30 + e.n * 26);
-        e.when = e.t;
-        boom('mark', e.at, floorY);
-        e.n++;
+        if (o || b) {
+          if (o) e.seen.set(o, (e.seen.get(o) || 0) + 1);
+          // aimed a little ahead of someone running, so turning round is as good as running on
+          const x = o ? o.x + Math.max(-2.5, Math.min(2.5, o.vx)) * STORM.lead : b.x;
+          const m = { o, x: Math.max(L() + 8, Math.min(Rt() - 8, x)), y: floorY, t: 0 };
+          e.marks.push(m);
+          boom('mark', m.x, floorY);
+          e.n++;
+          e.next = e.t + STORM.gap;
+        }
       }
-      if (e.at !== undefined && e.t === e.when + 7) {
-        boom('bolt', e.at, floorY);
-        area(e, e.at - 15, e.at + 15, 0, floorY + 20, { dmg: 17, kb: 4.6, up: 1.2, srcX: e.at }, new Set());
-      }
-      return e.n >= 7 && e.t > e.when + 14;
+      for (const m of [...e.marks])
+        if (++m.t === STORM.warn) {
+          boom('bolt', m.x, floorY);
+          const once = new Set([...e.took].filter(([, n]) => n >= STORM.each).map(([o]) => o)),
+            was = new Set(once);
+          area(e, m.x - STORM.r, m.x + STORM.r, 0, floorY + 20, { dmg: STORM.dmg, kb: STORM.kb, up: 1.2, srcX: m.x }, once);
+          for (const o of once) if (!was.has(o)) e.took.set(o, (e.took.get(o) || 0) + 1);
+          m.o = null;
+        } else if (m.t > STORM.warn + 10) e.marks.splice(e.marks.indexOf(m), 1);
+      return !e.marks.length && (e.n >= STORM.bolts || e.t >= STORM.last);
     },
     eagle(e) {
       e.x += e.d * 9;

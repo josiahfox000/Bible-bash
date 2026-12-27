@@ -2,7 +2,7 @@
 import { pose, keys, sprite } from './rig.js';
 import { R, art, big, disc, hash, line, outlined, rot, text } from './gfx.js';
 import { byId } from '../core/roster.js';
-import { FIG, FLOOD } from '../core/specials.js';
+import { FIG, FLOOD, STORM } from '../core/specials.js';
 const P = pose,
   W = 640,
   H = 360;
@@ -354,6 +354,22 @@ const DRAW = {
     }
     for (let i = 0; i < 18; i++) disc(g, '#5a5478', ((i * 41 + c * 0.7) % 690) - 20, 33 + hash(i + 3) * 8, 15, 5);
     g.restore();
+    // where each bolt will land: a shaft of light exactly as wide as the bolt's reach, closing in until it strikes
+    for (const m of e.marks) {
+      const w = STORM.r,
+        v = m.t / STORM.warn,
+        x = Math.round(m.x),
+        hot = m.t >= STORM.warn;
+      g.save();
+      g.globalAlpha = hot ? Math.max(0, 0.75 - (m.t - STORM.warn) * 0.08) : 0.12 + 0.16 * v;
+      R(g, hot ? '#fff' : '#ffe14a', x - w, 40, w * 2, m.y - 40);
+      g.globalAlpha = hot ? 0 : 0.5 + 0.5 * v;
+      R(g, '#ffe14a', x - w, 40, 1, m.y - 40);
+      R(g, '#ffe14a', x + w - 1, 40, 1, m.y - 40);
+      R(g, (m.t >> 2) & 1 ? '#fff' : '#ffe14a', x - w, m.y - 2, w * 2, 3);
+      R(g, '#fff', x - w * v, m.y - 5, w * 2 * v, 2);
+      g.restore();
+    }
   },
   eagle(g, e, c) {
     const y = e.y - 6 + Math.sin(c * 0.3) * 3;
