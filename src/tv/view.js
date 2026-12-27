@@ -114,6 +114,20 @@ export function createView({ quiet = false } = {}) {
       for (let i = 0; i < 40; i++)
         part(Math.random() * W, H - 4, 0, -4 - Math.random() * 6, 50, ['#bfeaff', '#fff', '#3f8fe8'][i % 3], 3, 0.16);
     },
+    gasp(e) {
+      snd('djump', 0.4);
+      for (let i = 0; i < 9; i++)
+        part(
+          e.x + (Math.random() - 0.5) * 14,
+          e.y,
+          (Math.random() - 0.5) * 2,
+          -1.5 - Math.random() * 2,
+          26,
+          i & 1 ? '#fff' : '#bfeaff',
+          2,
+          0.14,
+        );
+    },
     drown(e) {
       for (let i = 0; i < 4; i++)
         part(
