@@ -1070,6 +1070,7 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
   const more = moreHazards(sim, { hit, emit, R, playing, done, breakProp, lose, PROPS, surfaces, restock });
   const stepWaves = team && createWaves(sim, { hit, emit, R, playing, fighter, hitProp, breakProp, end });
   const stepSpecials = createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS });
+  if (!specials) sim.charge = () => {}; // hitting Goliath must not fill it either
   const NONE = { x: 0, d: 0, j: 0, a: 0 };
   sim.step = (inputs) => {
     if (sim.freeze > 0) {

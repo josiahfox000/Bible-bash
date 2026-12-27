@@ -209,7 +209,7 @@ export function createView({ quiet = false } = {}) {
     switch (e.t) {
       case 'cast':
         fx = fx.filter((f) => f.k !== 'super');
-        fx.push({ k: 'super', t: 0, id: e.id, face: e.face, name: e.name });
+        fx.push({ k: 'super', t: 0, id: e.id, face: e.face, name: e.name, quick: e.quick });
         snd('legend', 0.8);
         voice('sp_' + e.id);
         fx.push({ k: 'ring', x: e.x, y: e.y - 24, t: 0, r: 70, col: byId[e.id].color });

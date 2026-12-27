@@ -454,7 +454,7 @@ export function drawTax(g, e) {
 // The splash: a band across the screen, the caster's face, the name of the move.
 export const SPLASH = 46;
 export function drawSplash(g, e) {
-  const t = e.t,
+  const t = e.quick ? Math.round(e.t * 1.7) : e.t,
     col = byId[e.id].color,
     d = e.face,
     u = t < 5 ? t / 5 : t > 34 ? Math.max(0, (SPLASH - t) / 12) : 1,

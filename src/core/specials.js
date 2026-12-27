@@ -2,6 +2,7 @@
 import { W, H } from './stages.js';
 export const FULL = 120, // damage dealt that fills the bar on its own
   ALIVE = 3000; // steps alive (50 s) that fill it on their own
+const SAFE = 12; // steps the caster stays safe after the move
 // dur: how long the caster is busy (and can't be hurt)
 export const SPECIALS = {
   peter: { name: 'WALK ON WATER!', dur: 40 },
@@ -22,6 +23,7 @@ export const SPECIALS = {
 export const FLOOD = { rise: 60, hold: 190, drain: 60, top: 92, every: 15, dmg: 4.6 };
 export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion, land, PROPS }) {
   const fx = (sim.fx = []); // everything a special has put into the world
+  let lastCast = -999;
   const floorY = sim.floor[0].y,
     L = () => sim.floor[0].x,
     Rt = () => sim.floor.at(-1).x + sim.floor.at(-1).w;
@@ -56,7 +58,9 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
     for (const f of [...sim.f])
       if (enemy(by, f) && !once.has(f) && x1 > f.x - 8 && x0 < f.x + 8 && y1 > f.y - 42 && y0 < f.y) {
         once.add(f);
-        if (hit(f, { kind: 'special', heavy: false, ...o, dir: way(f.x), srcX: from, by, sp: true })) n++;
+        // a move with its own direction comes from behind that direction, wherever the caster is (this decides who can block it)
+        const srcX = o.srcX ?? (o.dir ? undefined : from);
+        if (hit(f, { kind: 'special', heavy: false, ...o, dir: way(f.x), srcX, by, sp: true })) n++;
       }
     const b = sim.boss;
     if (b && !once.has(b) && sim.onBoss(x0, x1, y0, y1)) {
@@ -194,6 +198,7 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
   sim.cast = (f, inp) => {
     const own = CAST[f.id]?.(f, f.t, inp);
     if (!own) f.vx *= 0.7;
+    if (!f.dur) f.inv = Math.min(f.inv, SAFE); // the move ended itself early: so does the protection
     // held in the air, and never carried off the edge by their own move
     if (!f.ground) {
       f.vy = -0.32;
@@ -208,9 +213,12 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
   sim.startSpecial = (f) => {
     const S = SPECIALS[f.id];
     Object.assign(f, { sp: 0, act: 'special', wk: 'special', t: 0, dur: S.dur, wind: 0, bufA: 0, bufJ: 0, flip: 0 });
-    f.inv = Math.max(f.inv, S.dur + 12);
-    emit('cast', { pid: f.pid, id: f.id, x: f.x, y: f.y, face: f.face, name: S.name });
-    sim.freeze = Math.max(sim.freeze, 26);
+    f.inv = Math.max(f.inv, S.dur + SAFE);
+    // everything stops for the picture; when specials come one after another, the picture and the stop are both shorter
+    const quick = sim.clock - lastCast < 180;
+    emit('cast', { pid: f.pid, id: f.id, x: f.x, y: f.y, face: f.face, name: S.name, quick });
+    sim.freeze = Math.max(sim.freeze, quick ? 14 : 26);
+    lastCast = sim.clock;
   };
   sim.charge = (f, v) => {
     if (f.foe || sim.over || f.sp >= 1) return;

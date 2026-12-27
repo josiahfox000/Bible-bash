@@ -25,7 +25,7 @@ function cast(id, gap, o = {}) {
     s.step({ [id]: { ...N, s: 1 } });
     dealt = f.dealt;
     for (const q of s.f) assert.ok(Number.isFinite(q.x + q.y + q.hp + q.vx + q.vy), id);
-    if (f.st === 'play') assert.ok(f.x > 40 && f.x < 600, id + ' stays on the stage');
+    if (f.st === 'play' && !f.last) assert.ok(f.x > 40 && f.x < 600, id + ' stays on the stage'); // unless a Philistine knocks them off it
   }
   assert.deepEqual(
     s.fx.map((e) => [e.k, e.t, e.x | 0, e.y | 0]),
