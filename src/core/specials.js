@@ -256,8 +256,9 @@ export function createSpecials(sim, { hit, lose, emit, playing, hitProp, bopLion
         if (e.t % FLOOD.every || o.inv > 0 || o.y - 34 < e.y) continue;
         o.hp = Math.max(0, o.hp - FLOOD.dmg);
         o.flash = 4;
-        o.last = { pid: f.pid, at: sim.clock };
+        o.last = { pid: f.pid, at: sim.clock, sp: true };
         f.dealt += FLOOD.dmg;
+        sim.tally?.(f, o, FLOOD.dmg);
         boom('drown', o.x, o.y - 38);
         if (o.hp <= 0) lose(o, 'hp');
       }

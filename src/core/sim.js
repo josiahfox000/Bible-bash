@@ -276,8 +276,9 @@ export function createSim({ map, players, seed = Date.now(), items = true, hazar
     f.hp = Math.max(0, f.hp - d);
     f.flash = 5;
     if (by) {
-      f.last = { pid: by.pid, at: sim.clock };
+      f.last = { pid: by.pid, at: sim.clock, sp };
       by.dealt += d;
+      if (sp) sim.tally?.(by, f, d);
       if (!sp && specials && by !== f) sim.charge(by, d / FULL); // a special doesn't pay for the next one
     }
     const k = Math.min(max, kb * (0.6 + 1.4 * (1 - f.hp / f.max)));
